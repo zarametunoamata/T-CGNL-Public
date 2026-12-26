@@ -1,0 +1,13 @@
+{
+  "extends": "./tsconfig.creator-export.json",
+  "compilerOptions": {
+    "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.creator-export-tests.tsbuildinfo",
+    "types": ["node"]
+  },
+  "include": [
+    "src/creator/**/*.ts",
+    "src/creator-export/**/*.ts",
+    "src/creator-import/**/*.ts",
+    "tests/creator-export/**/*.ts"
+  ]
+}

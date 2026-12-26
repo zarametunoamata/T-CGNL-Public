@@ -1,0 +1,15 @@
+{
+  "extends": "./tsconfig.import.json",
+  "compilerOptions": {
+    "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.import-tests.tsbuildinfo"
+  },
+  "include": [
+    "src/core/**/*.ts",
+    "src/import/**/*.ts",
+    "src/creator/**/*.ts",
+    "src/creator-playable/model.ts",
+    "src/ui/creator/download.ts",
+    "src/creator-cgnld/**/*.ts",
+    "tests/import/**/*.ts"
+  ]
+}

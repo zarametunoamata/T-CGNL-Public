@@ -1,0 +1,14 @@
+{
+  "files": [],
+  "references": [
+    { "path": "./tsconfig.core.json" },
+    { "path": "./tsconfig.creator.json" },
+    { "path": "./tsconfig.creator-export.json" },
+    { "path": "./tsconfig.creator-import.json" },
+    { "path": "./tsconfig.creator-playable.json" },
+    { "path": "./tsconfig.creator-cgnld.json" },
+    { "path": "./tsconfig.import.json" },
+    { "path": "./tsconfig.app.json" },
+    { "path": "./tsconfig.node.json" }
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "extends": "./tsconfig.creator-playable.json",
+  "compilerOptions": {
+    "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.creator-playable-tests.tsbuildinfo",
+    "types": ["node"]
+  },
+  "include": [
+    "src/creator/**/*.ts",
+    "src/creator-export/**/*.ts",
+    "src/ui/creator/assetStore.ts",
+    "src/ui/creator/renderer.ts",
+    "src/creator-playable/**/*.ts",
+    "tests/creator-playable/**/*.ts"
+  ]
+}

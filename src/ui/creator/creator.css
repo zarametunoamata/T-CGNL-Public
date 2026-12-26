@@ -1,0 +1,1099 @@
+.creator-app {
+  width: min(720px, calc(100% - 32px));
+  margin: 0 auto;
+  padding: 24px 0 40px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  color: #d8dee9;
+}
+
+.creator-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.creator-header h1 {
+  margin: 0;
+  font-size: 1.6rem;
+}
+
+.creator-app section {
+  border: 1px solid #333f50;
+  border-radius: 12px;
+  padding: 14px 16px;
+  background: #121821;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.creator-app h2 {
+  margin: 0;
+  font-size: 0.95rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #8593a5;
+}
+
+.creator-app label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.85rem;
+}
+
+/*
+ * Stage 9B-1 — input readability. The editable text controls sit on the dark
+ * `.creator-app` panel; give them an explicit bright value colour (not
+ * `inherit`, which picks up the near-black text colour of the light table
+ * islands below and vanishes against the input's own dark background). The
+ * light-island override further down flips these back to dark-on-white where
+ * the control sits inside a white table row.
+ */
+.creator-app input[type='text'],
+.creator-app input[type='search'],
+.creator-app input[type='number'],
+.creator-app textarea {
+  padding: 7px 9px;
+  border: 1px solid #4d5a6c;
+  border-radius: 8px;
+  background: #0c1118;
+  color: #e8edf4;
+  font: inherit;
+}
+
+/* Placeholder: present but clearly weaker than a real value. */
+.creator-app input::placeholder,
+.creator-app textarea::placeholder {
+  color: #8b96a6;
+  opacity: 1;
+}
+
+/*
+ * Disabled / read-only: subdued so it reads as "not editable", but the value
+ * itself stays legible — never the browser's default near-invisible grey.
+ */
+.creator-app input:disabled,
+.creator-app input[readonly],
+.creator-app select:disabled,
+.creator-app textarea:disabled {
+  color: #9aa7b6;
+  -webkit-text-fill-color: #9aa7b6;
+  opacity: 1;
+}
+
+/*
+ * Light-island inputs: the card list, the Templates list and a selected
+ * Library row all render on a white ground, so their inline inputs need
+ * dark-on-white to match — otherwise the forced dark input background above
+ * leaves a dark rectangle that only barely reads.
+ */
+.creator-card-table input,
+.creator-template-table input,
+.creator-library-row[data-selected='true'] input,
+.creator-library-rename input {
+  background: #ffffff;
+  color: #1a202c;
+  border-color: #b6c0cb;
+}
+
+.creator-card-table input::placeholder,
+.creator-template-table input::placeholder,
+.creator-library-row[data-selected='true'] input::placeholder,
+.creator-library-rename input::placeholder {
+  color: #667080;
+}
+
+.creator-card-table input:disabled,
+.creator-card-table input[readonly],
+.creator-template-table input:disabled {
+  color: #5a6470;
+  -webkit-text-fill-color: #5a6470;
+  background: #eef1f4;
+}
+
+/*
+ * The output toolbar. `.creator-app section` (a class + a type selector) is
+ * more specific than a bare `.creator-actions`, so its `flex-direction: column`
+ * used to win and the two buttons stacked even on a wide desktop. Match that
+ * specificity with `.creator-app .creator-actions` and lay the row out fully.
+ */
+.creator-app .creator-actions {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap; /* narrow screens only — two buttons fit a desktop row easily */
+  align-items: center;
+  gap: 8px;
+}
+
+/* Size to content — never let a button stretch to the full toolbar width. */
+.creator-app .creator-actions > button {
+  flex: 0 0 auto;
+  width: auto;
+}
+
+.creator-file {
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.85rem;
+}
+
+.creator-app button {
+  border: 1px solid #8ed8c5;
+  border-radius: 8px;
+  padding: 7px 13px;
+  background: #8ed8c5;
+  color: #071b18;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.creator-app button.link {
+  border-color: #4d5a6c;
+  background: transparent;
+  color: #9eabba;
+  font-weight: 500;
+}
+
+.creator-app button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/*
+ * Stage 9B-4 residual-flicker追補 — separate "disabled on its own merits"
+ * (e.g. 保存 on an already-saved deck) from "disabled only because an operation
+ * is briefly in flight". A `data-busy` button stays functionally disabled
+ * (native `disabled`, still non-interactive) but keeps its enabled appearance,
+ * so the toolbar does not dim to opacity 0.5 for the 30-210ms of a Save /
+ * output. `wait` cursor is the only hover cue.
+ */
+.creator-app button:disabled[data-busy='true'] {
+  opacity: 1;
+  cursor: wait;
+}
+
+/*
+ * Stage 9C-1A NB — every Deck Library action button is disabled *only* while a
+ * library operation is in flight (Save / open / rename / "このデッキで遊ぶ" …),
+ * never "disabled on its own merits". A hovered `not-allowed` cursor there reads
+ * as a hard block; `default` reads as "just wait a moment". The global rule
+ * above is left untouched for screens that do intend the forbidden cursor.
+ */
+.creator-app .creator-deck-list button:disabled {
+  cursor: default;
+}
+
+.creator-meta {
+  font-size: 0.78rem;
+  color: #8593a5;
+}
+
+/* In the DOM for automation, never shown. */
+.creator-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/*
+ * Stage 9B-4 追補 — the feedback slot is always in the layout, at a fixed block
+ * size, so a message showing up or clearing during Save / 出力 does not push the
+ * navigation / card list up and then back down. The slot itself is invisible
+ * (no border / background); only the inner `.creator-feedback` pill is drawn,
+ * and it hugs its text at the top of the reserved space.
+ *
+ * 3.75rem holds the longest expected feedback wrapped to two lines at desktop
+ * width; a longer message (e.g. a narrow viewport wrapping to three lines)
+ * scrolls inside the pill instead of growing the slot — the scrollbar gutter is
+ * always reserved so that never nudges the width either.
+ */
+.creator-feedback-slot {
+  min-block-size: 3.75rem;
+  display: flex;
+  align-items: flex-start;
+}
+
+.creator-feedback-slot .creator-feedback {
+  flex: 1;
+  max-block-size: 3.75rem;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+
+.creator-feedback {
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: 8px;
+  font-size: 0.85rem;
+}
+
+.creator-feedback[data-feedback-kind='ok'] {
+  background: rgb(121 215 171 / 16%);
+  color: #79d7ab;
+}
+
+.creator-feedback[data-feedback-kind='error'] {
+  background: rgb(255 136 126 / 16%);
+  color: #ff887e;
+}
+
+/* "Unsaved deck" replacement dialog (New / Library Open / .cgnlp Load). */
+.creator-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgb(6 10 16 / 62%);
+  z-index: 50;
+}
+
+.creator-modal {
+  width: min(360px, 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 18px 20px;
+  border: 1px solid #333f50;
+  border-radius: 12px;
+  background: #161d27;
+  color: #d8dee9;
+  box-shadow: 0 12px 40px rgb(0 0 0 / 45%);
+}
+
+.creator-modal-title {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.creator-modal-body {
+  margin: 0;
+  font-size: 0.9rem;
+  line-height: 1.5;
+  white-space: pre-line;
+}
+
+.creator-modal-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* Bulk Image D&D — a light drop affordance over the card list. */
+.creator-card-list {
+  position: relative;
+}
+
+.creator-card-list[data-drop-active] {
+  outline: 2px dashed #4a90d9;
+  outline-offset: -4px;
+  border-radius: 8px;
+}
+
+/* Always-on discoverability note — as quiet as the other card-list helper text. */
+.creator-drop-note {
+  margin: 4px 0 8px;
+}
+
+/* Emphasised only while a file drag is over the list. */
+.creator-drop-hint {
+  margin: 4px 0 8px;
+  padding: 6px 12px;
+  background: #1f3a52;
+  color: #dbe7f3;
+  border-radius: 6px;
+  font-size: 0.85rem;
+  pointer-events: none;
+}
+
+.creator-cards ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.creator-empty {
+  margin: 0;
+  color: #718095;
+  font-size: 0.85rem;
+}
+
+.creator-image {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.85rem;
+  color: #8593a5;
+}
+
+/* Stage 5 — Template editor, Card fields, and Preview.
+   Kept as flat, self-contained blocks so a later UI pass can relocate each
+   section without untangling shared layout rules. */
+.creator-layout,
+.creator-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 0.85rem;
+}
+
+.creator-fields label,
+.creator-layout label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+/* Stage 8-5A — "make a Template from this Card" name field + action. */
+.creator-make-template {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 0.85rem;
+}
+
+.creator-make-template label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.creator-templates,
+.creator-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid #2b3947;
+  border-radius: 10px;
+}
+
+.creator-template-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+}
+
+.creator-template-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.creator-template-form fieldset {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+  border: 1px solid #2b3947;
+  border-radius: 8px;
+  padding: 8px 10px;
+}
+
+.creator-template-field {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 6px;
+  width: 100%;
+}
+
+/* Card appearance editor — the shared layout controls, styled like the Template form. */
+.creator-layout-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.creator-layout-editor h3 {
+  margin: 0;
+  font-size: 0.95rem;
+}
+
+.creator-layout-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.creator-layout-controls fieldset {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+  border: 1px solid #2b3947;
+  border-radius: 8px;
+  padding: 8px 10px;
+}
+
+.creator-layout-field-label {
+  align-self: center;
+  font-size: 0.82rem;
+  font-weight: 600;
+  min-width: 96px;
+}
+
+/* 文字項目: one row per Project Field with a 表示 checkbox, then "項目を追加". */
+.creator-layout-field-add-button {
+  align-self: flex-start;
+}
+
+.creator-number {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 0.78rem;
+}
+
+.creator-number input {
+  width: 88px;
+}
+
+.creator-checkbox {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.creator-primary {
+  align-self: flex-start;
+  padding: 6px 14px;
+}
+
+.creator-preview-frame {
+  display: flex;
+  justify-content: center;
+  padding: 10px;
+  background: #10171e;
+  border-radius: 8px;
+  overflow: auto;
+}
+
+.creator-preview-frame canvas {
+  background: #ffffff;
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.4);
+}
+
+/* Stage 8-3 — four-mode UI scaffolding */
+.creator-nav {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  padding: 8px 0;
+  border-bottom: 1px solid #d7dde3;
+  margin-bottom: 12px;
+}
+
+.creator-nav button[aria-current='page'] {
+  font-weight: 700;
+}
+
+.creator-nav-current {
+  font-weight: 700;
+}
+
+.creator-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+.creator-card-rows,
+.creator-template-rows,
+.creator-deck-grid {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.creator-card-thumb {
+  border: 1px solid #cfd6dc;
+  border-radius: 4px;
+  background: #ffffff;
+}
+
+.creator-card-name {
+  font-weight: 600;
+}
+
+.creator-card-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.creator-card-fields {
+  display: inline-flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.creator-card-field-cell {
+  width: 120px;
+}
+
+.creator-card-row-actions,
+.creator-template-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.creator-template-row {
+  padding: 6px 0;
+  border-bottom: 1px solid #e6eaee;
+}
+
+.creator-default-badge {
+  color: #b8860b;
+  font-weight: 700;
+}
+
+.creator-deck-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.creator-deck-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 6px;
+  background: #f2f5f8;
+  border: 1px solid #cfd6dc;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.creator-deck-expanded {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid #d7dde3;
+}
+
+.creator-deck-list-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 0;
+}
+
+.creator-template-preview {
+  display: flex;
+  padding: 8px 0;
+}
+
+/* Stage 8-4C — Deck Library screen */
+.creator-deck-list-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 4px;
+}
+
+.creator-deck-list-head h2 {
+  margin: 0;
+}
+
+/* Stage 9B-2 — the two ways to start an edit: new deck / read a file in. */
+.creator-deck-start {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/*
+ * The "現在作成中" pseudo-row: the current Project, not yet in the Library.
+ * It reads as the same kind of thing as a saved row, but its state is clearly
+ * different — a subtle warning tint plus an emphasised "未保存".
+ */
+.creator-deck-draft {
+  margin-bottom: 12px;
+}
+
+.creator-deck-draft-head {
+  margin: 0 0 4px;
+  font-size: 0.78rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #8593a5;
+}
+
+.creator-library-row--draft,
+.creator-library-row--draft:hover {
+  border: 1px solid #6b5a2b;
+  background: #241f14;
+  cursor: default;
+}
+
+.creator-draft-state {
+  font-size: 12px;
+  color: #c9b98a;
+}
+
+.creator-draft-unsaved {
+  font-size: 12px;
+  font-weight: 700;
+  color: #e0b341;
+}
+
+.creator-deck-search {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-width: 320px;
+  margin: 8px 0;
+}
+
+.creator-deck-tag-filter {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.creator-deck-tag-filter button[aria-pressed='true'] {
+  font-weight: 700;
+  outline: 2px solid #4a90d9;
+}
+
+.creator-library-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.creator-library-row {
+  padding: 10px 8px;
+  border-bottom: 1px solid #333f50;
+  border-radius: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.creator-library-row:hover {
+  background: #1b2431;
+}
+
+.creator-library-row:focus-visible {
+  outline: 2px solid #4a90d9;
+  outline-offset: -2px;
+}
+
+/*
+ * White background === the row the user has SELECTED on this screen, not the
+ * one the current session is associated with. `data-active` (session
+ * association) is shown by the "編集中" badge only. Text must go dark so the
+ * white row stays readable.
+ */
+.creator-library-row[data-selected='true'],
+.creator-library-row[data-selected='true']:hover {
+  background: #ffffff;
+  color: #1a202c;
+}
+
+.creator-library-row[data-selected='true'] .creator-card-name,
+.creator-library-row[data-selected='true'] .creator-meta {
+  color: #1a202c;
+}
+
+.creator-library-row-main {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.creator-library-row-tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.creator-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  background: #eef2f6;
+  color: #1a202c;
+  border-radius: 10px;
+  font-size: 12px;
+}
+
+.creator-tag button {
+  border: none;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  line-height: 1;
+}
+
+.creator-library-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.creator-danger {
+  color: #a3282d;
+}
+
+.creator-library-rename {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+  padding: 8px;
+  background: #f6f8fa;
+  border-radius: 6px;
+}
+
+/* Stage 8-4C — navigation hierarchy */
+.creator-nav-back {
+  background: none;
+  border: none;
+  color: #2b6cb0;
+  cursor: pointer;
+  padding: 4px 2px;
+  font: inherit;
+}
+
+.creator-nav-back:disabled {
+  color: #9aa5b1;
+  cursor: default;
+}
+
+/*
+ * Stage 9C-2B — the Creator nav bar sits on the dark app background, so the
+ * "選択中のデッキ:" line needs light text. Scoped to `.creator-nav-deck` only;
+ * wording / placement / state contract are unchanged.
+ */
+.creator-nav-deck {
+  color: #9aa7b6;
+}
+
+.creator-nav-deck strong {
+  color: #e8edf4;
+}
+
+/*
+ * Stage 9B-5 — the card-list / deck-view selector. One framed two-choice
+ * control (a real radiogroup), not two peer buttons: a fixed-size pill, both
+ * labels always readable, and a rounded indicator that marks the active half.
+ * The active half fills with a rounded pill and carries a round dot; a short
+ * colour transition is the only motion. The frame and the two halves never
+ * change size, so switching causes no layout shift.
+ */
+.creator-view-toggle {
+  display: flex;
+  align-items: stretch;
+  border: 1px solid #cbd5e0;
+  border-radius: 999px;
+  background: #f7fafc;
+  padding: 2px;
+}
+
+/*
+ * Each half is a full click / tap target that wraps its own radio input.
+ * `.creator-app` is prefixed so `flex-direction: row` beats the generic
+ * `.creator-app label { flex-direction: column }` (0,1,1) — the indicator dot
+ * must sit to the left of the label text, not above it.
+ */
+.creator-app .creator-view-toggle-option {
+  position: relative;
+  flex: 1 1 0;
+  /* equal halves in the shrink-wrapped frame; also the reserved room for the
+     always-present indicator dot, so toggling it changes nothing but colour. */
+  min-width: 6rem;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin: 0;
+  padding: 4px 14px;
+  border-radius: 999px;
+  cursor: pointer;
+  font-size: 0.85rem;
+  background: transparent;
+  transition: background-color 120ms ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .creator-app .creator-view-toggle-option {
+    transition: none;
+  }
+}
+
+/*
+ * The round indicator: shown only on the active half, left of its label.
+ * `flex: 0 0 6px` keeps it an exact 6px circle — without it the dot is a flex
+ * item that shrinks horizontally on the longer "デッキを見る" half and reads as
+ * an ellipse.
+ */
+.creator-app .creator-view-toggle-option::before {
+  content: '';
+  flex: 0 0 6px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #ffffff;
+  opacity: 0;
+}
+
+.creator-app .creator-view-toggle-option[data-selected='true'] {
+  background: #4a90d9;
+  box-shadow: 0 1px 3px rgba(26, 54, 93, 0.35);
+  cursor: default;
+}
+
+.creator-app .creator-view-toggle-option[data-selected='true']::before {
+  opacity: 1;
+}
+
+/*
+ * The native radio drives semantics + keyboard; it is not drawn itself. Both
+ * the idle and `:disabled` selectors are `.creator-app`-prefixed so the
+ * `opacity: 0` beats the generic `.creator-app input:disabled { opacity: 1 }`
+ * readability rule (0,2,1) during a global-busy operation — otherwise the
+ * transparent radio would become a visible native control over the label.
+ */
+.creator-app .creator-view-toggle-input,
+.creator-app .creator-view-toggle-input:disabled {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: inherit;
+}
+
+.creator-app .creator-view-toggle-input:disabled {
+  cursor: default;
+}
+
+.creator-app .creator-view-toggle-label {
+  color: #2d3748;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.creator-app .creator-view-toggle-option[data-selected='true'] .creator-view-toggle-label {
+  color: #ffffff;
+}
+
+/* Keyboard focus lands on the input; show the ring on the visible half. */
+.creator-app .creator-view-toggle-input:focus-visible + .creator-view-toggle-label {
+  outline: 2px solid #1a365d;
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+
+/* Stage 8-4C — card list as a table with Project Field columns */
+.creator-card-columns-add {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  margin: 8px 0;
+}
+
+.creator-card-columns-add label {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+/*
+ * Card list: one plain table (No / 画像 / カード名 / 枚数 / every Project Field).
+ * There is no per-row action column — the user clicks a row to select it and
+ * applies 編集 / 複製 / 削除 from the toolbar above. Only this table scrolls
+ * horizontally, so its bottom edge is a single continuous line.
+ */
+.creator-card-table-scroll {
+  overflow-x: auto;
+}
+
+.creator-card-table,
+.creator-template-table {
+  border-collapse: collapse;
+  min-width: 100%;
+}
+
+.creator-card-table th,
+.creator-card-table td,
+.creator-template-table th,
+.creator-template-table td {
+  border: 1px solid #e2e8f0;
+  padding: 4px 6px;
+  vertical-align: middle;
+  text-align: left;
+  white-space: nowrap;
+  color: #1a202c;
+}
+
+/*
+ * Stage 9C-7 follow-up 3 — a blank tail spacer after the card table. Removing a
+ * card near the bottom of the page shrinks the document; without slack the new
+ * max scroll offset drops below the current scrollY and the browser clamps the
+ * viewport upward (a jump native scroll anchoring cannot prevent, because the
+ * room to stay scrolled is simply gone). The reserve keeps that room. It is a
+ * pure scroll reserve: no background, border, or text; not focusable; ignores
+ * the pointer. Rendered only when the list is non-empty.
+ */
+.creator-card-list-scroll-reserve {
+  block-size: 80vh;
+  min-block-size: 20rem;
+  pointer-events: none;
+}
+
+/* Selectable card rows. */
+.creator-card-table tbody tr.creator-card-row {
+  cursor: pointer;
+}
+
+.creator-card-table tbody tr.creator-card-row:hover td {
+  background: #f1f5f9;
+}
+
+.creator-card-table tbody tr.creator-card-row:focus-visible {
+  outline: 2px solid #4a90d9;
+  outline-offset: -2px;
+}
+
+.creator-card-table tbody tr.creator-card-row[data-selected='true'] td {
+  background: #dbeafe;
+}
+
+.creator-card-table tbody tr.creator-card-row[data-selected='true'] td:first-child {
+  box-shadow: inset 3px 0 0 #2563eb;
+}
+
+/* Section head: card operations on the left, column ("項目") controls on the right. */
+.creator-card-ops {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Session-local "skip the 0-copy delete confirm" toggle — a quiet helper. */
+.creator-card-ops-note {
+  font-size: 0.8rem;
+  color: #9aa7b6;
+  margin-left: 6px;
+}
+
+/*
+ * Stage 9C-2A — total copies in the deck (sum of DeckEntry counts), shown just
+ * right of the card toolbar. Plain text, mildly emphasised, but never as loud
+ * as the action buttons: no button chrome, lighter weight.
+ */
+.creator-deck-total {
+  font-size: 1.1rem;
+  font-weight: 600;
+  color: #c9d3df;
+  white-space: nowrap;
+}
+
+.creator-card-columns {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.creator-card-columns-title {
+  font-size: 0.78rem;
+  letter-spacing: 0.06em;
+  color: #8593a5;
+}
+
+/*
+ * The tables sit on the dark `.creator-app section` panel. Without an explicit
+ * light cell background the near-black body text (No, counts, plain names) is
+ * effectively invisible — give the whole grid a light ground so dark-on-light
+ * holds everywhere, header and body alike.
+ */
+.creator-card-table tbody th,
+.creator-card-table tbody td,
+.creator-template-table tbody th,
+.creator-template-table tbody td {
+  background: #ffffff;
+  color: #1a202c;
+}
+
+.creator-card-table thead th,
+.creator-template-table thead th {
+  background: #edf2f7;
+  color: #1a202c;
+  font-weight: 700;
+}
+
+.creator-card-table thead th .creator-col-label {
+  color: #1a202c;
+}
+
+/* Small, right-aligned index column. */
+.creator-card-table .creator-card-col-no {
+  width: 2.5em;
+  text-align: right;
+  color: #1a202c;
+}
+
+.creator-col-head {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.creator-col-head button,
+.creator-col-rename button {
+  font-size: 11px;
+  padding: 1px 4px;
+}
+
+.creator-card-name-input {
+  min-width: 12ch;
+}
+
+.creator-card-field-cell {
+  min-width: 10ch;
+}
+
+.creator-card-table .creator-card-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}

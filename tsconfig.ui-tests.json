@@ -1,0 +1,7 @@
+{
+  "extends": "./tsconfig.app.json",
+  "compilerOptions": {
+    "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.ui-tests.tsbuildinfo"
+  },
+  "include": ["src", "tests/ui"]
+}

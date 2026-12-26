@@ -1,0 +1,19 @@
+{
+  "extends": "./tsconfig.creator-cgnld.json",
+  "compilerOptions": {
+    "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.creator-cgnld-tests.tsbuildinfo",
+    "types": ["node"]
+  },
+  "include": [
+    "src/core/**/*.ts",
+    "src/import/model.ts",
+    "src/creator/**/*.ts",
+    "src/creator-export/**/*.ts",
+    "src/creator-playable/**/*.ts",
+    "src/ui/creator/assetStore.ts",
+    "src/ui/creator/renderer.ts",
+    "src/ui/creator/download.ts",
+    "src/creator-cgnld/**/*.ts",
+    "tests/creator-cgnld/**/*.ts"
+  ]
+}

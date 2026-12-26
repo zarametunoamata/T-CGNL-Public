@@ -1,0 +1,18 @@
+{
+  "extends": "./tsconfig.creator-library.json",
+  "compilerOptions": {
+    "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.creator-library-tests.tsbuildinfo",
+    "types": ["node"]
+  },
+  "include": [
+    "src/creator/**/*.ts",
+    "src/creator-export/**/*.ts",
+    "src/creator-import/**/*.ts",
+    "src/creator-library/**/*.ts",
+    "src/ui/creator/assetStore.ts",
+    "src/ui/creator/assetImport.ts",
+    "src/ui/creator/creatorSession.ts",
+    "src/ui/creator/creatorLibrary.ts",
+    "tests/creator-library/**/*.ts"
+  ]
+}
