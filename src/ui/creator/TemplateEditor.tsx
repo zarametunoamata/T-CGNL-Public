@@ -10,6 +10,8 @@ import type {
 import { CardThumbnail } from './CardThumbnail'
 import type { CreatorViewContext } from './creatorViewContext'
 import { numberField } from './numberField'
+import { PreviewDockControls, type PreviewDockSize } from './PreviewDock'
+import { useTouchLayout } from '../useTouchLayout'
 import {
   addSessionFieldDefinition,
   createSessionCardFromTemplate,
@@ -318,7 +320,7 @@ function TemplateForm({
 
       <button
         type="button"
-        className="creator-primary"
+        className="creator-primary creator-apply"
         onClick={() => onApply(draftToUpdateInput(draft, fieldDefinitions))}
         disabled={busy}
       >
@@ -343,6 +345,8 @@ export function TemplateEditor({
   const { project } = ctx.session
   const { busy } = ctx
   const isDefault = template.templateId === project.defaultTemplateId
+  const touchLayout = useTouchLayout()
+  const [previewSize, setPreviewSize] = useState<PreviewDockSize>('small')
 
   // A throwaway Card used only to render a structural preview of this Template
   // through the shared renderer. It is never added to the project.
@@ -395,7 +399,7 @@ export function TemplateEditor({
   }
 
   return (
-    <section className="creator-templates" aria-label="Template editor">
+    <section className="creator-templates creator-template-editor" aria-label="Template editor">
       <h2>テンプレートを編集</h2>
 
       <div className="creator-template-actions">
@@ -408,8 +412,18 @@ export function TemplateEditor({
         </button>
       </div>
 
-      <div className="creator-template-preview" aria-label="Template preview">
+      <div
+        className="creator-template-preview"
+        aria-label="Template preview"
+        data-dock={touchLayout ? previewSize : undefined}
+      >
         <CardThumbnail project={project} card={previewCard} size={120} />
+        {touchLayout ? (
+          <>
+            <PreviewDockControls size={previewSize} onResize={setPreviewSize} />
+            <p className="creator-meta">変更は「適用」後に反映されます</p>
+          </>
+        ) : null}
       </div>
 
       <TemplateForm

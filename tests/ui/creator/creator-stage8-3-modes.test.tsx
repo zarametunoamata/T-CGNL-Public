@@ -996,8 +996,10 @@ describe('Stage 8-4C UX — mode-specific top UI / Card table readability + stic
     )
     // Every `.creator-card-row` selector that sets `display` must scope it to the
     // table and only ever restore `table-row` (never block / flex / grid).
+    // The phone layout (Phase 4-B, `.creator-touch`) draws rows as cards on purpose.
     for (const m of css.matchAll(/([^\n{}]*\.creator-card-row[^\n{}]*)\{([^}]*)\}/g)) {
       const [, selector, body] = m
+      if (selector.includes('.creator-touch')) continue
       const display = /display\s*:\s*([a-z-]+)/i.exec(body)?.[1]
       if (display) {
         expect(selector).toContain('.creator-card-table')

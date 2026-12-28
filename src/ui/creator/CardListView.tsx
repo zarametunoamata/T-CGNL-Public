@@ -16,6 +16,7 @@ import type {
 } from '../../creator'
 import { CardThumbnail } from './CardThumbnail'
 import type { CreatorViewContext } from './creatorViewContext'
+import { useTouchLayout } from '../useTouchLayout'
 import {
   addSessionCardContent,
   addSessionFieldDefinition,
@@ -71,6 +72,13 @@ export function CardListView({
   // Session-local delete preference — never persisted (not in the Project model,
   // .cgnlp, or storage); resets to off on reload.
   const [skipZeroCountDeleteConfirm, setSkipZeroCountDeleteConfirm] = useState(false)
+
+  // Phase 4-B — on touch layouts the table is drawn as one block per card (CSS
+  // only, so the inputs and their state are the same elements), and the parts
+  // used less often are folded away so the cards come first.
+  const touchLayout = useTouchLayout()
+  const [templatesOpen, setTemplatesOpen] = useState(false)
+  const [fieldsOpen, setFieldsOpen] = useState(false)
 
   const imageImportAvailable = onImagesDropped !== undefined
   const dndEnabled = imageImportAvailable && !busy && !imageImportBusy
@@ -129,6 +137,8 @@ export function CardListView({
       ? ctx.selectedCardId
       : null
   const hasSelection = selectedCardId !== null
+  const selectedIndex = selectedCardId !== null ? project.cardOrder.indexOf(selectedCardId) : -1
+  const selectedName = selectedCardId !== null ? project.cardContents[selectedCardId].name.trim() : ''
 
   /**
    * Give the freshly added / created card's name input focus WITHOUT scrolling
@@ -137,11 +147,16 @@ export function CardListView({
    * the tail, so leaving the viewport where it was is the desired behaviour;
    * native browser scroll anchoring handles list-length changes on its own.
    * `focusCardId` is left set (as before) — a mount-once signal; the effect only
-   * re-runs when it changes to another card.
+   * re-runs when it changes to another card. On a phone the new row is brought
+   * into view instead: the "add" button is always on screen there, so the row
+   * would otherwise be created, and typed into, out of sight.
    */
   useEffect(() => {
     if (focusCardId === null) return
     focusInputRef.current?.focus({ preventScroll: true })
+    if (touchLayout) focusInputRef.current?.scrollIntoView?.({ block: 'center' })
+    // Only a newly added card moves the page, never a layout change.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusCardId])
 
   function addCard(): void {
@@ -294,6 +309,39 @@ export function CardListView({
     }
   }
 
+  const imagePicker = imageImportAvailable ? (
+    <>
+      <button
+        type="button"
+        onClick={() => imagePickerRef.current?.click()}
+        disabled={!dndEnabled}
+      >
+        画像を一括追加
+      </button>
+      <input
+        ref={imagePickerRef}
+        type="file"
+        multiple
+        accept=".png,.jpg,.jpeg,image/png,image/jpeg"
+        className="creator-visually-hidden"
+        aria-hidden="true"
+        tabIndex={-1}
+        onChange={onImagesPicked}
+      />
+    </>
+  ) : null
+  const skipConfirmToggle = (
+    <label className="creator-checkbox creator-card-ops-note">
+      <input
+        type="checkbox"
+        checked={skipZeroCountDeleteConfirm}
+        disabled={busy}
+        onChange={(event) => setSkipZeroCountDeleteConfirm(event.target.checked)}
+      />
+      0枚のカードは確認せず削除する
+    </label>
+  )
+
   return (
     <div
       className="creator-card-list"
@@ -305,13 +353,23 @@ export function CardListView({
       <section className="creator-templates" aria-label="Templates">
         <div className="creator-section-head">
           <h2>テンプレート</h2>
+          {touchLayout && templates.length > 0 ? (
+            <button
+              type="button"
+              className="link"
+              aria-expanded={templatesOpen}
+              onClick={() => setTemplatesOpen(!templatesOpen)}
+            >
+              {templatesOpen ? '閉じる' : `一覧を開く（${templates.length}）`}
+            </button>
+          ) : null}
           <button type="button" onClick={addTemplate} disabled={busy}>
             テンプレートを追加
           </button>
         </div>
         {templates.length === 0 ? (
           <p className="creator-empty">テンプレートはまだありません。</p>
-        ) : (
+        ) : touchLayout && !templatesOpen ? null : (
           <div className="creator-card-table-scroll">
             <table className="creator-template-table">
               <thead>
@@ -382,27 +440,7 @@ export function CardListView({
             <button type="button" onClick={addCard} disabled={busy}>
               カードを追加
             </button>
-            {imageImportAvailable ? (
-              <>
-                <button
-                  type="button"
-                  onClick={() => imagePickerRef.current?.click()}
-                  disabled={!dndEnabled}
-                >
-                  画像を一括追加
-                </button>
-                <input
-                  ref={imagePickerRef}
-                  type="file"
-                  multiple
-                  accept=".png,.jpg,.jpeg,image/png,image/jpeg"
-                  className="creator-visually-hidden"
-                  aria-hidden="true"
-                  tabIndex={-1}
-                  onChange={onImagesPicked}
-                />
-              </>
-            ) : null}
+            {touchLayout ? null : imagePicker}
             <button type="button" onClick={editSelectedCard} disabled={busy || !hasSelection}>
               編集
             </button>
@@ -412,16 +450,23 @@ export function CardListView({
             <button type="button" onClick={deleteSelectedCard} disabled={busy || !hasSelection}>
               削除
             </button>
-            <label className="creator-checkbox creator-card-ops-note">
-              <input
-                type="checkbox"
-                checked={skipZeroCountDeleteConfirm}
-                disabled={busy}
-                onChange={(event) => setSkipZeroCountDeleteConfirm(event.target.checked)}
-              />
-              0枚のカードは確認せず削除する
-            </label>
+            {touchLayout ? (
+              // The group is pinned to the bottom of the screen, away from the row it acts on.
+              <p className="creator-card-ops-target" data-testid="card-ops-target">
+                {selectedCardId === null
+                  ? 'カードをタップして選択'
+                  : `選択中: ${selectedIndex + 1}. ${selectedName || '（無名カード）'}`}
+              </p>
+            ) : (
+              skipConfirmToggle
+            )}
           </div>
+          {touchLayout ? (
+            <div className="creator-card-options">
+              {imagePicker}
+              {skipConfirmToggle}
+            </div>
+          ) : null}
 
           <span className="creator-deck-total" data-testid="card-list-deck-total">
             合計 {deckTotalCopies}枚
@@ -470,6 +515,16 @@ export function CardListView({
                 ＋ 項目を追加
               </button>
             )}
+            {touchLayout && fields.length > 0 ? (
+              <button
+                type="button"
+                className="link"
+                aria-expanded={fieldsOpen}
+                onClick={() => setFieldsOpen(!fieldsOpen)}
+              >
+                {fieldsOpen ? '項目の管理を閉じる' : '項目を管理'}
+              </button>
+            ) : null}
           </div>
         </div>
 
@@ -491,7 +546,7 @@ export function CardListView({
 
         {cards.length > 0 || fields.length > 0 ? (
           <div className="creator-card-table-scroll">
-            <table className="creator-card-table">
+            <table className="creator-card-table" data-fields-open={fieldsOpen || undefined}>
               <thead>
                 <tr>
                   <th scope="col" className="creator-card-col-no">
@@ -586,7 +641,7 @@ export function CardListView({
                       }}
                     >
                       <td className="creator-card-col-no">{index + 1}</td>
-                      <td>
+                      <td className="creator-card-col-thumb">
                         <CardThumbnail
                           project={project}
                           card={card}
@@ -594,7 +649,7 @@ export function CardListView({
                           assets={ctx.session.assets}
                         />
                       </td>
-                      <td>
+                      <td className="creator-card-col-name">
                         <input
                           type="text"
                           className="creator-card-name-input"
@@ -606,7 +661,7 @@ export function CardListView({
                           onChange={(event) => setName(card.cardContentId, event.target.value)}
                         />
                       </td>
-                      <td>
+                      <td className="creator-card-col-count">
                         <span className="creator-card-count" aria-label={`${rowLabel} の枚数`}>
                           <button
                             type="button"
@@ -628,7 +683,11 @@ export function CardListView({
                         </span>
                       </td>
                       {fields.map((definition) => (
-                        <td key={definition.fieldId}>
+                        <td
+                          key={definition.fieldId}
+                          className="creator-card-col-field"
+                          data-label={definition.label || '（無名の項目）'}
+                        >
                           <input
                             type="text"
                             className="creator-card-field-cell"

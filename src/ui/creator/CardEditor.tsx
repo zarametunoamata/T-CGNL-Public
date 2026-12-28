@@ -9,8 +9,10 @@ import {
   setSessionCardName,
   setSessionCardTemplate,
 } from './creatorSession'
+import type { PreviewDockSize } from './PreviewDock'
 import type { CardPngRenderer } from './renderer'
 import { resolveCardLayout } from './renderer'
+import { useTouchLayout } from '../useTouchLayout'
 
 interface CardEditorProps {
   readonly ctx: CreatorViewContext
@@ -75,6 +77,9 @@ export function CardEditor({
     card.name.trim().length > 0 ? `${card.name.trim()} のテンプレート` : '新しいテンプレート'
   const [templateName, setTemplateName] = useState('')
   const [appearanceDirty, setAppearanceDirty] = useState(false)
+  // Held here because the appearance editor below is remounted on every Apply.
+  const touchLayout = useTouchLayout()
+  const [previewSize, setPreviewSize] = useState<PreviewDockSize>('small')
   // Set while "このカードからテンプレートを作成" waits for an auto-Applied appearance
   // draft to reach the committed session before it builds the Template.
   const pendingMakeTemplateRef = useRef<{ name: string | undefined } | null>(null)
@@ -303,6 +308,7 @@ export function CardEditor({
         onDraftDirtyChange={reportAppearanceDirty}
         onRegisterApply={registerApplyAppearance}
         renderPng={renderPng}
+        previewDock={touchLayout ? { size: previewSize, onResize: setPreviewSize } : undefined}
       />
     </section>
   )

@@ -296,6 +296,7 @@ export function DeckListView({
                     type="text"
                     aria-label={`${name} にタグを追加`}
                     placeholder="タグを追加"
+                    enterKeyHint="done"
                     disabled={busy}
                     onKeyDown={(event) => {
                       if (event.key !== 'Enter') return

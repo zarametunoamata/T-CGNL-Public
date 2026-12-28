@@ -3,6 +3,7 @@ import { MAX_PROJECT_FIELDS, MAX_TEMPLATE_TEXT_FIELDS, wholeImageCardLayout } fr
 import type { CreatorCardContent, CreatorCardLayout, CreatorTextField, FieldId } from '../../creator'
 import { CardPreview } from './CardPreview'
 import type { CreatorViewContext } from './creatorViewContext'
+import type { PreviewDock } from './PreviewDock'
 import {
   addSessionFieldDefinition,
   renameSessionFieldDefinition,
@@ -26,6 +27,7 @@ interface CardAppearanceEditorProps {
    */
   readonly onRegisterApply?: (apply: (() => boolean) | null) => void
   readonly renderPng?: CardPngRenderer
+  readonly previewDock?: PreviewDock
 }
 
 /** Stable string over a layout's editable geometry, ignoring textField order. */
@@ -57,6 +59,7 @@ export function CardAppearanceEditor({
   onDraftDirtyChange,
   onRegisterApply,
   renderPng,
+  previewDock,
 }: CardAppearanceEditorProps): ReactElement {
   const { project } = ctx.session
   const { busy } = ctx
@@ -137,7 +140,7 @@ export function CardAppearanceEditor({
       />
       <button
         type="button"
-        className="creator-primary"
+        className="creator-primary creator-apply"
         disabled={busy || !dirty}
         onClick={() => {
           applyDraft()
@@ -152,6 +155,7 @@ export function CardAppearanceEditor({
         busy={busy}
         renderPng={renderPng}
         layoutOverride={draft}
+        dock={previewDock}
         onFeedback={(next) => ctx.setFeedback(next)}
       />
     </section>

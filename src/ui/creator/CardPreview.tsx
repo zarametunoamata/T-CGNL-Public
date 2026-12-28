@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react'
 import type { CreatorCardContent, CreatorCardLayout, CreatorProject } from '../../creator'
 import type { CreatorAssetStore } from './assetStore'
 import { pngFileName, triggerDownload } from './download'
+import { PreviewDockControls, type PreviewDock } from './PreviewDock'
 import { checkExportImages, type DecodeState } from './previewExport'
 import {
   planCardRender,
@@ -25,6 +26,8 @@ interface CardPreviewProps {
    * still read live.
    */
   readonly layoutOverride?: CreatorCardLayout | null
+  /** Set by an editor on a touch layout, where the preview is pinned while scrolling (Phase 4-B). */
+  readonly dock?: PreviewDock
   readonly onFeedback: (feedback: { kind: 'ok' | 'error'; message: string }) => void
 }
 
@@ -47,6 +50,7 @@ export function CardPreview({
   busy,
   renderPng = renderCardToPngBlob,
   layoutOverride,
+  dock,
   onFeedback,
 }: CardPreviewProps): ReactElement {
   const canvasRef = useRef<HTMLCanvasElement>(null)
@@ -160,7 +164,7 @@ export function CardPreview({
   const displayWidth = Math.min(MAX_PREVIEW_WIDTH, plan.width)
 
   return (
-    <section className="creator-preview" aria-label="Preview">
+    <section className="creator-preview" aria-label="Preview" data-dock={dock?.size}>
       <h2>プレビュー</h2>
       <div className="creator-preview-frame">
         <canvas
@@ -175,6 +179,7 @@ export function CardPreview({
           style={{ width: `${displayWidth}px`, height: 'auto' }}
         />
       </div>
+      {dock ? <PreviewDockControls {...dock} /> : null}
       {requiredAssetIds.length > 0 && decode.status === 'pending' ? (
         <p className="creator-meta">画像を読み込み中…</p>
       ) : null}

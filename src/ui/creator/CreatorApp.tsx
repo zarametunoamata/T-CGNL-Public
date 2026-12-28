@@ -13,6 +13,7 @@ import {
   type CreatorImportResult,
 } from './creatorSession'
 import { triggerDownload } from './download'
+import { useTouchLayout } from '../useTouchLayout'
 import {
   INITIAL_CREATOR_MODE,
   type CardEditReturnView,
@@ -878,10 +879,36 @@ export function CreatorApp({
    * the global `busy` (which would freeze the whole Creator and cause a wide
    * one-frame `disabled` fan-out — the Stage 9B-4 flicker).
    */
+  const touchLayout = useTouchLayout()
+
+  // Phase 4-B — a phone screen shows a fraction of the page, and the button that
+  // switches screens is often pinned far below its top. Start each screen where
+  // its content starts, and go back to the card that was being edited.
+  const mainRef = useRef<HTMLElement>(null)
+  const shownModeRef = useRef(modeState)
+  useEffect(() => {
+    const from = shownModeRef.current
+    shownModeRef.current = modeState
+    if (!touchLayout || from === modeState) return
+    const main = mainRef.current
+    const selectedRow = main?.querySelector(".creator-card-row[data-selected='true']")
+    if (from.kind === 'editor' && modeState.kind === 'card-list' && selectedRow) {
+      selectedRow.scrollIntoView?.({ block: 'center' })
+    } else if (modeState.kind === 'editor') {
+      main?.querySelector('.creator-nav')?.scrollIntoView?.()
+    } else {
+      main?.scrollIntoView?.()
+    }
+  }, [modeState, touchLayout])
+
   const toolbarBusy = busy || library.busy || outputBusy !== 'idle'
 
   return (
-    <main className="creator-app">
+    <main
+      ref={mainRef}
+      className={touchLayout ? 'creator-app creator-touch' : 'creator-app'}
+      data-mode={mode.kind}
+    >
       <header className="creator-header">
         <h1>Deck Creator</h1>
         {onExitToPlayTable ? (
