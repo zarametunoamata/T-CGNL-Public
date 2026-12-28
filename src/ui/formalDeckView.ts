@@ -95,9 +95,13 @@ export function maxCardWidthForBoard(board: PixelSize): number {
   return Math.max(MIN_RESIZE_CARD_WIDTH_PX, Math.min(byWidth, byHeight))
 }
 
-export function clampCardWidth(width: number, board: PixelSize): number {
+export function clampCardWidth(
+  width: number,
+  board: PixelSize,
+  minWidth: number = MIN_RESIZE_CARD_WIDTH_PX,
+): number {
   const max = maxCardWidthForBoard(board)
-  return Math.min(Math.max(width, MIN_RESIZE_CARD_WIDTH_PX), max)
+  return Math.min(Math.max(width, minWidth), max)
 }
 
 /**

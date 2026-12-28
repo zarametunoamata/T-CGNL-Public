@@ -26,6 +26,8 @@ import { retainPreloadedAsset, type PreloadHandle } from './runtimeAssetCache'
 import { ImportWarningConfirm, type ImportConfirmState } from './ImportWarningConfirm'
 import { FormalSettingsModal } from './FormalSettingsModal'
 import { CardDetailModal } from './CardDetailModal'
+import { FormalTouchMenu } from './FormalTouchMenu'
+import { useTouchLayout } from './useTouchLayout'
 import { CARD_BORDER_COLORS, type FormalSettings } from './formalSettings'
 import {
   anchoredZoom,
@@ -49,7 +51,9 @@ import {
   clampCardWidth,
   clampRotatedVisualTopLeft,
   clampTopLeft,
+  DEFAULT_CARD_WIDTH_RATIO,
   deriveCardPixelSize,
+  MIN_RESIZE_CARD_WIDTH_PX,
   type FormalDeckView,
   type NormalizedPoint,
   type PixelRect,
@@ -419,10 +423,24 @@ function nearestCardRotation(angleDeg: number): CardRotation {
 }
 
 /** Hands-on Follow-up §14/§15 — 0 at/outside `AUTO_PAN_EDGE_PX` from the viewport edge, ramping linearly up to `AUTO_PAN_MAX_SPEED` exactly at the edge itself. */
-function edgePanSpeed(distanceFromEdge: number): number {
-  if (distanceFromEdge >= AUTO_PAN_EDGE_PX) return 0
-  if (distanceFromEdge <= 0) return AUTO_PAN_MAX_SPEED
-  return AUTO_PAN_MAX_SPEED * (1 - distanceFromEdge / AUTO_PAN_EDGE_PX)
+function edgePanSpeed(distanceFromEdge: number, scale: number): number {
+  const edge = AUTO_PAN_EDGE_PX * scale
+  const maxSpeed = AUTO_PAN_MAX_SPEED * scale
+  if (distanceFromEdge >= edge) return 0
+  if (distanceFromEdge <= 0) return maxSpeed
+  return maxSpeed * (1 - distanceFromEdge / edge)
+}
+
+/**
+ * Phase 4-A — on a phone-sized board the fixed 64px trigger zone would cover
+ * most of the play area, so an ordinary Card move would keep dragging the View
+ * along. In the touch layout the zone is at most 10% of the board's shorter
+ * side, with the speed reduced to match. Always 1 (unchanged) elsewhere.
+ */
+function autoPanScale(board: PixelSize, touchLayout: boolean): number {
+  if (!touchLayout) return 1
+  const shorterSide = Math.min(board.width, board.height)
+  return shorterSide > 0 ? Math.min(1, (shorterSide * 0.1) / AUTO_PAN_EDGE_PX) : 1
 }
 
 /**
@@ -435,11 +453,11 @@ function edgePanSpeed(distanceFromEdge: number): number {
  * file — Card drag itself is never blocked by reaching them (§19/§20);
  * only the camera stops moving.
  */
-function autoPanStep(view: FormalView, board: PixelSize, screenPoint: BoardPoint): FormalView {
-  const leftSpeed = edgePanSpeed(screenPoint.x)
-  const rightSpeed = edgePanSpeed(board.width - screenPoint.x)
-  const topSpeed = edgePanSpeed(screenPoint.y)
-  const bottomSpeed = edgePanSpeed(board.height - screenPoint.y)
+function autoPanStep(view: FormalView, board: PixelSize, screenPoint: BoardPoint, scale: number): FormalView {
+  const leftSpeed = edgePanSpeed(screenPoint.x, scale)
+  const rightSpeed = edgePanSpeed(board.width - screenPoint.x, scale)
+  const topSpeed = edgePanSpeed(screenPoint.y, scale)
+  const bottomSpeed = edgePanSpeed(board.height - screenPoint.y, scale)
   const dxScreen = rightSpeed - leftSpeed
   const dyScreen = bottomSpeed - topSpeed
   if (dxScreen === 0 && dyScreen === 0) return view
@@ -639,15 +657,32 @@ function handleDestructiveConfirmKeyDown(
  * only needs its own class added here, never a CSS `pointer-events` hack.
  */
 const FORMAL_DECK_LAYER_INTERACTIVE_SELECTOR = '.formal-deck-object, .formal-board-card'
+/** Phase 4-A (M-02) — everything on this surface that acts on a click or double-click. */
+const PRESSABLE_SELECTOR = `button, input, ${FORMAL_DECK_LAYER_INTERACTIVE_SELECTOR}`
+/** How long after a finger lifts its click (or a slider's trailing input) may still arrive; browsers delay one by about 300ms at most. */
+const LATE_CLICK_WINDOW_MS = 500
+/** Finished presses kept: enough for several fingers' late clicks and both taps of a double-tap. */
+const MAX_REMEMBERED_PRESSES = 16
+
+/** Phase 4-A (M-02) — one pointer press on a control, remembered until its own click has been judged. */
+interface ControlPress {
+  readonly control: Element
+  readonly pointerId: number
+  /** It landed or lifted during another pointer's gesture. */
+  blocked: boolean
+  /** `null` while still held. */
+  liftedAt: number | null
+  clicked: boolean
+}
 
 /**
  * Stage 8C — approximate footprint of each menu, used only to clamp its
  * pointer-anchored position fully on-board (§21). Rough by design: these
  * menus need no heavy layout measurement, just "don't escape the board."
  */
-const CARD_MENU_APPROX_SIZE: PixelSize = { width: 190, height: 190 }
+const CARD_MENU_APPROX_SIZE: PixelSize = { width: 190, height: 236 }
 // Stage 8D added a third item ("山札を見る") to the Deck menu.
-const DECK_MENU_APPROX_SIZE: PixelSize = { width: 210, height: 130 }
+const DECK_MENU_APPROX_SIZE: PixelSize = { width: 250, height: 130 }
 /** Stage 8D — the Browse Card menu has exactly one item ("取り出す"). */
 const BROWSE_CARD_MENU_APPROX_SIZE: PixelSize = { width: 160, height: 56 }
 
@@ -800,6 +835,10 @@ interface DeckDragState {
   /** The pointer's offset from the deck box's top-left at drag start (px) — held fixed for the drag, so the deck never snaps to pointer-centered. */
   readonly grabOffset: { readonly x: number; readonly y: number }
   readonly startView: FormalDeckView
+  /** Phase 4-A — `false` until the press actually moves the Deck: past `TOUCH_DRAG_THRESHOLD_PX` for touch, on the first move for a mouse. */
+  readonly moving: boolean
+  readonly startClientX: number
+  readonly startClientY: number
 }
 
 interface DeckResizeState {
@@ -869,6 +908,11 @@ interface PendingBlankPanState {
  * is its own, unrelated gesture) — isolated, hands-on-tunable (§8).
  */
 const CARD_CLICK_DRAG_THRESHOLD_PX = 6
+/** Phase 4-A — a fingertip wobbles more than a mouse, so a touch press has to travel further than the mouse thresholds before a tap counts as a drag. */
+const TOUCH_DRAG_THRESHOLD_PX = 10
+function dragThresholdFor(event: ReactPointerEvent, mouseThreshold: number): number {
+  return event.pointerType === 'touch' ? TOUCH_DRAG_THRESHOLD_PX : mouseThreshold
+}
 /**
  * Main Stage 8H §4 — how long after a genuine Card Move commit a `dblclick`
  * on that SAME Card is still treated as possibly-drag-tainted rather than a
@@ -985,6 +1029,9 @@ export function FormalPlaySurface({
   onImportCancel,
 }: FormalPlaySurfaceProps) {
   const { table, runtimeAssets } = session
+  const touchLayout = useTouchLayout()
+  /** Phase 4-A — touch layout only: the zoom/lock/fit panel stays folded away until asked for, so it never covers the board during play. */
+  const [viewPanelOpen, setViewPanelOpen] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const [menuOpen, setMenuOpen] = useState(false)
   const deckCount = table.deck?.instanceIds.length ?? 0
@@ -1639,10 +1686,17 @@ export function FormalPlaySurface({
   const pendingBlankPanRef = useRef(pendingBlankPan)
   const viewLockedRef = useRef(viewLocked)
   const viewLockOnRef = useRef(viewLockOn)
+  const touchLayoutRef = useRef(touchLayout)
   // Stage 8G — same ref-mirroring pattern, for the resize/blur cancel effects below.
   const pendingCardClickRef = useRef(pendingCardClick)
   const cardDragRef = useRef(cardDrag)
   const cardRotateRef = useRef(cardRotate)
+  const deckDragRef = useRef(deckDrag)
+  const deckResizeRef = useRef(deckResize)
+  /** Phase 4-A (M-01) — the element last given explicit pointer capture, so a hand-over of capture between our own elements is not mistaken for losing it. */
+  const captureOwnerRef = useRef<{ readonly pointerId: number; readonly element: Element } | null>(null)
+  /** Phase 4-A (M-02) — recent presses, oldest first. One entry per press, so a new press never overwrites what is known about an earlier one. */
+  const controlPressesRef = useRef<ControlPress[]>([])
   /**
    * Hands-on Follow-up 6 §7-§13 — Middle Click Face Flip. A middle
    * `pointerdown` on a Card arms this (never React state — nothing about a
@@ -1795,10 +1849,13 @@ export function FormalPlaySurface({
     pendingBlankPanRef.current = pendingBlankPan
     viewLockedRef.current = viewLocked
     viewLockOnRef.current = viewLockOn
+    touchLayoutRef.current = touchLayout
     deckSurfaceActiveRef.current = deckLoaded && Boolean(table.deck)
     pendingCardClickRef.current = pendingCardClick
     cardDragRef.current = cardDrag
     cardRotateRef.current = cardRotate
+    deckDragRef.current = deckDrag
+    deckResizeRef.current = deckResize
   })
 
   // Refs so the resize listener below (registered once per `deckLoaded`
@@ -1813,15 +1870,18 @@ export function FormalPlaySurface({
 
   useLayoutEffect(() => {
     if (!deckLoaded) return
+    let measured: PixelSize = { width: 0, height: 0 }
     function measure(): void {
-      const rect = deckLayerRef.current?.getBoundingClientRect()
-      const board = { width: rect?.width ?? 0, height: rect?.height ?? 0 }
+      const board = liveBoardBox()
+      measured = board
       setBoardBox(board)
       // The Deck's size is a board-relative ratio (`cardWidthRatio`), so it
       // scales with the board automatically — a window resize never touches
       // that number. Position may still need a re-clamp: the rendered box
       // (at whatever size the new board now derives) must stay fully on it.
-      const currentDeckView = deckViewRef.current
+      // Phase 4-A (M-01) — an interrupted Deck move/resize is rolled back
+      // first, so it is the restored Deck that gets re-clamped.
+      const currentDeckView = cancelActiveGestures() ?? deckViewRef.current
       const size = deriveCardPixelSize(currentDeckView.cardWidthRatio, board)
       const box = boxForCenterAndSize(currentDeckView.center, size, board)
       const clamped = clampTopLeft(box.left, box.top, size, board)
@@ -1829,35 +1889,179 @@ export function FormalPlaySurface({
         const center = centerFromTopLeft(clamped.left, clamped.top, size, board)
         onDeckViewChangeRef.current({ ...currentDeckView, center })
       }
-      // Stage 8F §29 — an active Pan gesture is cancelled (rolled back, not
-      // committed) on a resize: the board's own coordinate space just
-      // changed size, so a preview mid-gesture is no longer meaningful.
-      const activePan = panRef.current
-      if (activePan) {
-        onViewChangeRef.current(activePan.startView)
-        setPan(null)
-      }
-      // Mouse-only Pan input correction — a PENDING (not yet promoted)
-      // blank-left candidate never touched `view` at all, so there is
-      // nothing to roll back; just drop the stale candidate.
-      if (pendingBlankPanRef.current) setPendingBlankPan(null)
-      // Stage 8G §33/§57 — the board's own coordinate space just changed
-      // size, exactly the same reasoning as the Pan rollback above: any
-      // active Card gesture's preview is no longer meaningful, so it rolls
-      // back rather than commits. Selection itself is untouched (§57).
-      if (pendingCardClickRef.current) setPendingCardClick(null)
-      if (cardDragRef.current) setCardDrag(null)
-      if (cardRotateRef.current) setCardRotate(null)
-      // Hands-on Follow-up 6 §12/§27 — same stuck-state backstop as every
-      // other gesture ref just above: no Flip, no Rotate commit.
-      pendingMiddleClickRef.current = null
-      rightGestureRef.current = null
-      rightSuppressContextMenuRef.current = null
     }
     measure()
     window.addEventListener('resize', measure)
-    return () => window.removeEventListener('resize', measure)
+    // Phase 4-A — some mobile browsers fire `resize` before the rotated layout
+    // has settled, which would leave Cards placed against the old board size.
+    // This only acts when the board's real size differs from the last measure.
+    const layer = deckLayerRef.current
+    const observer =
+      layer && typeof ResizeObserver === 'function'
+        ? new ResizeObserver(() => {
+            const board = liveBoardBox()
+            if (board.width !== measured.width || board.height !== measured.height) measure()
+          })
+        : null
+    if (layer) observer?.observe(layer)
+    return () => {
+      window.removeEventListener('resize', measure)
+      observer?.disconnect()
+    }
   }, [deckLoaded])
+
+  /** Phase 4-A — the pointer that owns the gesture in progress, or `null`. Reads refs, so listeners registered once can use it. */
+  function activeGesturePointerId(): number | null {
+    const gesture =
+      cardDragRef.current ??
+      cardRotateRef.current ??
+      deckResizeRef.current ??
+      deckDragRef.current ??
+      panRef.current ??
+      pendingCardClickRef.current ??
+      pendingBlankPanRef.current
+    return gesture?.pointerId ?? null
+  }
+
+  /**
+   * The one way an interruption (resize/rotation, focus loss, lost capture)
+   * ends whatever gesture is in progress: every preview rolls back and nothing
+   * is committed (§24/§29/§33/§57); selection of a Card is left alone. Phase
+   * 4-A (M-01) — Deck move and resize are included; they used to survive an
+   * interruption and keep following the pointer. Returns the Deck view it
+   * restored, if any, since the prop itself only updates on the next render.
+   */
+  function cancelActiveGestures(): FormalDeckView | null {
+    const activePan = panRef.current
+    if (activePan) {
+      onViewChangeRef.current(activePan.startView)
+      setPan(null)
+    }
+    // A Deck press that never moved it has nothing to roll back.
+    const movedDeck = deckDragRef.current?.moving ? deckDragRef.current : deckResizeRef.current
+    const restoredDeckView = movedDeck?.startView ?? null
+    if (restoredDeckView) onDeckViewChangeRef.current(restoredDeckView)
+    if (deckDragRef.current) setDeckDrag(null)
+    if (deckResizeRef.current) setDeckResize(null)
+    if (pendingBlankPanRef.current) setPendingBlankPan(null)
+    if (pendingCardClickRef.current) setPendingCardClick(null)
+    if (cardDragRef.current) setCardDrag(null)
+    if (cardRotateRef.current) setCardRotate(null)
+    pendingMiddleClickRef.current = null
+    rightGestureRef.current = null
+    rightSuppressContextMenuRef.current = null
+    return restoredDeckView
+  }
+
+  /**
+   * Phase 4-A (M-02) — while one pointer is dragging, rotating, resizing or
+   * panning, another finger must not operate anything else (draw, open a menu,
+   * zoom, ...). A press is judged when it lands and when it lifts, so it stays
+   * inert even if its click arrives after the gesture has ended.
+   */
+  function onSurfacePointerDownCapture(event: ReactPointerEvent<HTMLElement>): void {
+    const control = controlFor(event.target)
+    if (!control) return
+    const finished = controlPressesRef.current.filter((press) => press.liftedAt !== null)
+    const dropped = new Set(finished.slice(0, -MAX_REMEMBERED_PRESSES))
+    controlPressesRef.current = [
+      ...controlPressesRef.current.filter((press) => !dropped.has(press)),
+      {
+        control,
+        pointerId: event.pointerId,
+        blocked: conflictsWithGesture(event.pointerId),
+        liftedAt: null,
+        clicked: false,
+      },
+    ]
+  }
+
+  /** On `document`: a finger can lift after the control it pressed is gone. */
+  useEffect(() => {
+    function onPointerEnd(event: PointerEvent): void {
+      const gesturePointerId = activeGesturePointerId()
+      const conflicts = gesturePointerId !== null && gesturePointerId !== event.pointerId
+      for (const press of controlPressesRef.current) {
+        if (press.pointerId !== event.pointerId || press.liftedAt !== null) continue
+        press.liftedAt = performance.now()
+        press.blocked ||= conflicts
+      }
+    }
+    document.addEventListener('pointerup', onPointerEnd, true)
+    document.addEventListener('pointercancel', onPointerEnd, true)
+    return () => {
+      document.removeEventListener('pointerup', onPointerEnd, true)
+      document.removeEventListener('pointercancel', onPointerEnd, true)
+    }
+  }, [])
+
+  /** Swallows the click of a press that was ruled out. `detail` is 0 for a keyboard activation, which has no press. */
+  function onSurfaceClickCapture(event: ReactMouseEvent<HTMLElement>): void {
+    if (event.detail === 0) return
+    const press = pressOfClick(controlFor(event.target), (event.nativeEvent as Partial<PointerEvent>).pointerId)
+    if (!press) return
+    press.clicked = true
+    if (press.blocked || conflictsWithGesture(press.pointerId)) swallow(event)
+  }
+
+  /** A double-click names no pointer, but it is always made of the last two presses: both must have been allowed. */
+  function onSurfaceDoubleClickCapture(event: ReactMouseEvent<HTMLElement>): void {
+    const control = controlFor(event.target)
+    const presses = controlPressesRef.current.filter((press) => press.control === control).slice(-2)
+    if (presses.some((press) => press.blocked || conflictsWithGesture(press.pointerId))) swallow(event)
+  }
+
+  function swallow(event: ReactMouseEvent<HTMLElement>): void {
+    event.preventDefault()
+    event.stopPropagation()
+  }
+
+  /**
+   * The press a click belongs to. Current browsers put the `pointerId` on the
+   * click, which settles it. Older ones (Safari before 18.2, Firefox before
+   * 129) do not: there a press still held cannot have clicked yet, and among
+   * those just lifted a blocked one goes first — at worst one tap is lost,
+   * never an unwanted action run.
+   */
+  function pressOfClick(control: Element | null, pointerId: number | undefined): ControlPress | undefined {
+    const presses = controlPressesRef.current.filter((press) => press.control === control)
+    const waiting = presses.filter((press) => !press.clicked)
+    const lifted = waiting.filter(isJustLifted)
+    return (
+      waiting.findLast((press) => press.pointerId === pointerId) ??
+      lifted.find((press) => press.blocked) ??
+      lifted[0] ??
+      waiting.find((press) => press.liftedAt === null) ??
+      presses.at(-1)
+    )
+  }
+
+  function isJustLifted(press: ControlPress): boolean {
+    return press.liftedAt !== null && performance.now() - press.liftedAt < LATE_CLICK_WINDOW_MS
+  }
+
+  /**
+   * A slider moves without a click, so M-02 is checked on its changes too: a
+   * finger that pressed it during a gesture stays ruled out until it lifts,
+   * and so does the input a browser sends for that tap just afterwards.
+   */
+  function isSliderBlocked(slider: Element): boolean {
+    const presses = controlPressesRef.current.filter((press) => press.control === slider)
+    return presses.some(
+      (press, index) =>
+        (press.blocked || conflictsWithGesture(press.pointerId)) &&
+        (press.liftedAt === null || (index === presses.length - 1 && !press.clicked && isJustLifted(press))),
+    )
+  }
+
+  function conflictsWithGesture(pointerId: number): boolean {
+    const gesturePointerId = activeGesturePointerId()
+    return gesturePointerId !== null && gesturePointerId !== pointerId
+  }
+
+  function controlFor(target: EventTarget): Element | null {
+    return target instanceof Element ? target.closest(PRESSABLE_SELECTOR) : null
+  }
 
   function liveBoardBox(): PixelSize {
     const rect = deckLayerRef.current?.getBoundingClientRect()
@@ -1917,28 +2121,40 @@ export function FormalPlaySurface({
   /** §24 — focus loss (Alt+Tab or equivalent) cancels an active Pan: rollback, never a silent commit. */
   useEffect(() => {
     function onBlur(): void {
-      const activePan = panRef.current
-      if (activePan) {
-        onViewChangeRef.current(activePan.startView)
-        setPan(null)
-      }
-      // Mouse-only Pan input correction — same reasoning as the resize
-      // rollback above: a still-pending candidate never touched `view`.
-      if (pendingBlankPanRef.current) setPendingBlankPan(null)
-      // Stage 8G §19/§33/§42/§57 — focus loss cancels any active Card
-      // gesture exactly like Pan, above.
-      if (pendingCardClickRef.current) setPendingCardClick(null)
-      if (cardDragRef.current) setCardDrag(null)
-      if (cardRotateRef.current) setCardRotate(null)
-      // Hands-on Follow-up 6 §12/§27 — same stuck-state backstop as every
-      // other gesture ref just above: no Flip, no Rotate commit.
-      pendingMiddleClickRef.current = null
-      rightGestureRef.current = null
-      rightSuppressContextMenuRef.current = null
+      cancelActiveGestures()
       spaceHeldRef.current = false
     }
+    // Phase 4-A (M-01) — switching apps on a phone hides the page, not always with a `blur`.
+    function onVisibilityChange(): void {
+      if (document.visibilityState === 'hidden') onBlur()
+    }
     window.addEventListener('blur', onBlur)
-    return () => window.removeEventListener('blur', onBlur)
+    document.addEventListener('visibilitychange', onVisibilityChange)
+    return () => {
+      window.removeEventListener('blur', onBlur)
+      document.removeEventListener('visibilitychange', onVisibilityChange)
+    }
+  }, [])
+
+  /**
+   * Phase 4-A (M-01) — capture taken away mid-gesture (the captured element
+   * was removed, or the browser reassigned the pointer) means the matching
+   * `pointerup` may never arrive, so the gesture is rolled back here. After an
+   * ordinary release the gesture has already ended and this finds nothing.
+   * On `document`, because that is where the event goes when the captured
+   * element is no longer in the page.
+   */
+  useEffect(() => {
+    function onLostPointerCapture(event: PointerEvent): void {
+      const owner = captureOwnerRef.current
+      if (owner?.pointerId === event.pointerId) {
+        if (owner.element.hasPointerCapture?.(event.pointerId)) return // handed over, not lost
+        captureOwnerRef.current = null
+      }
+      if (activeGesturePointerId() === event.pointerId) cancelActiveGestures()
+    }
+    document.addEventListener('lostpointercapture', onLostPointerCapture)
+    return () => document.removeEventListener('lostpointercapture', onLostPointerCapture)
   }, [])
 
   /**
@@ -1976,7 +2192,7 @@ export function FormalPlaySurface({
       if (activeDrag && pointer && !viewLockedRef.current && !viewLockOnRef.current) {
         const board = liveBoardBox()
         const currentView = viewRef.current
-        const nextView = autoPanStep(currentView, board, pointer)
+        const nextView = autoPanStep(currentView, board, pointer, autoPanScale(board, touchLayoutRef.current))
         if (nextView !== currentView) {
           onViewChangeRef.current(nextView)
           // §18 — grab continuity: recompute the Card's preview from the
@@ -2136,6 +2352,7 @@ export function FormalPlaySurface({
   function tryCapturePointer(target: Element, pointerId: number): void {
     try {
       target.setPointerCapture?.(pointerId)
+      captureOwnerRef.current = { pointerId, element: target }
     } catch {
       // best-effort — see above.
     }
@@ -2162,6 +2379,18 @@ export function FormalPlaySurface({
     // instead, which is where mouse-only Pan now lives). Space+left is
     // unchanged: still an immediate Pan candidate, still wins over Deck/
     // Card/context/Draw regardless of what it lands on.
+    // Phase 4-A — a second finger landing while the first one is mid-gesture
+    // must not replace that gesture (it would drop the first Card's move or
+    // start a Pan under it). Mouse and pen pointers are always primary.
+    if (
+      event.pointerType === 'touch' &&
+      !event.isPrimary &&
+      (pendingCardClick || cardDrag || cardRotate || pan || pendingBlankPan || deckDrag || deckResize)
+    ) {
+      event.preventDefault()
+      event.stopPropagation()
+      return
+    }
     if (!spaceHeldRef.current) return
     if (event.button !== 0) return
     // B-2 fix — this input is a Pan CANDIDATE regardless of whether View is
@@ -2215,6 +2444,9 @@ export function FormalPlaySurface({
       pointerId: event.pointerId,
       grabOffset: { x: pointer.x - rect.left, y: pointer.y - rect.top },
       startView: deckView,
+      moving: false,
+      startClientX: event.clientX,
+      startClientY: event.clientY,
     })
     if (!deckView.selected) onDeckViewChange({ ...deckView, selected: true })
   }
@@ -2557,7 +2789,7 @@ export function FormalPlaySurface({
     if (pendingCardClick && event.pointerId === pendingCardClick.pointerId) {
       const dx = event.clientX - pendingCardClick.startClientX
       const dy = event.clientY - pendingCardClick.startClientY
-      if (Math.hypot(dx, dy) < CARD_CLICK_DRAG_THRESHOLD_PX) return
+      if (Math.hypot(dx, dy) < dragThresholdFor(event, CARD_CLICK_DRAG_THRESHOLD_PX)) return
       // §8/§10 — threshold exceeded: promote to a real drag. The grab offset
       // must be anchored to the ORIGINAL pointerdown point (`pendingCardClick.
       // startClientX/Y`), never this move event's already-moved point — using
@@ -2622,7 +2854,7 @@ export function FormalPlaySurface({
       // into an accidental Pan.
       const dx = event.clientX - pendingBlankPan.startClientX
       const dy = event.clientY - pendingBlankPan.startClientY
-      if (Math.hypot(dx, dy) < BLANK_PAN_DRAG_THRESHOLD_PX) return
+      if (Math.hypot(dx, dy) < dragThresholdFor(event, BLANK_PAN_DRAG_THRESHOLD_PX)) return
       // Threshold exceeded — promote to a real Pan, gesture kind fixed at
       // 'blank-left' from here on (never transforms into anything else),
       // and apply THIS move's own delta immediately so there's no dead
@@ -2645,6 +2877,11 @@ export function FormalPlaySurface({
       return
     }
     if (deckDrag && event.pointerId === deckDrag.pointerId) {
+      if (!deckDrag.moving) {
+        const distance = Math.hypot(event.clientX - deckDrag.startClientX, event.clientY - deckDrag.startClientY)
+        if (distance < dragThresholdFor(event, 0)) return
+        setDeckDrag({ ...deckDrag, moving: true })
+      }
       const board = liveBoardBox()
       const size = deriveCardPixelSize(deckView.cardWidthRatio, board)
       // Stage 8F — same board-logical conversion as `beginDeckDrag`: the
@@ -2667,7 +2904,13 @@ export function FormalPlaySurface({
       // (no translation term to cancel) since only the delta is needed, not
       // an absolute point.
       const desiredWidth = deckResize.startWidth + (event.clientX - deckResize.startClientX) / view.zoom
-      const width = clampCardWidth(desiredWidth, board)
+      // Phase 4-A — a phone's Deck is normally narrower than the 63px gesture
+      // minimum, so merely touching the handle would snap it larger with no
+      // way back. There the default size is the minimum instead.
+      const minWidth = touchLayout
+        ? Math.min(MIN_RESIZE_CARD_WIDTH_PX, board.width * DEFAULT_CARD_WIDTH_RATIO)
+        : MIN_RESIZE_CARD_WIDTH_PX
+      const width = clampCardWidth(desiredWidth, board, minWidth)
       const size = cardSizeFromWidth(width)
       // Bottom-left anchor: left and bottom never move; width/height grow or
       // shrink from there, so top rises/falls with height (matches the
@@ -3220,6 +3463,45 @@ export function FormalPlaySurface({
     return { x: Math.min(Math.max(x, 0), maxX), y: Math.min(Math.max(y, 0), maxY) }
   }
 
+  /**
+   * Phase 4-A — a long press reaches the `contextmenu` handlers with the
+   * finger still down. The pending press is dropped so that lifting or sliding
+   * the finger afterwards cannot move anything behind the menu. Returns false
+   * while something is genuinely being dragged: no menu should open then.
+   */
+  function endTouchPressForMenu(): boolean {
+    if (cardDrag || cardRotate || pan || deckResize || deckDrag?.moving) return false
+    setPendingCardClick(null)
+    setPendingBlankPan(null)
+    setDeckDrag(null)
+    return true
+  }
+
+  /**
+   * Phase 4-A — the visible touch buttons open the SAME `contextMenu` state a
+   * right-click does; only the frame differs, and it ignores `x`/`y`.
+   */
+  function openTouchMenu(target: InstanceId | 'deck'): void {
+    if (viewLocked) return
+    setMenuOpen(false)
+    setViewPanelOpen(false)
+    contextInteractionOriginRef.current = lastFocusedElementRef.current
+    setContextMenu(
+      target === 'deck' ? { kind: 'deck', x: 0, y: 0 } : { kind: 'card', cardId: target, x: 0, y: 0 },
+    )
+  }
+
+  function openCardDetailFromMenu(instanceId: InstanceId): void {
+    setContextMenu(null)
+    setCardDetail(instanceId)
+  }
+
+  /** A face-down Card is not named here: unlike opening Card Detail, merely opening its menu should not reveal it. */
+  function touchMenuCardTitle(instanceId: InstanceId): string {
+    if (table.boardCards[instanceId]?.face === 'back') return '裏向きのカード'
+    return cardNameOf(instanceId)
+  }
+
   function openCardContextMenu(event: ReactMouseEvent<HTMLDivElement>, cardId: InstanceId): void {
     // Hands-on Follow-up 6 §22/§24, cycle-scoped exactly like the Same-Card
     // Context Suppression Blocking Fix's own chord suppression was — a Right
@@ -3245,6 +3527,7 @@ export function FormalPlaySurface({
     if (modalLocked) return
     event.preventDefault()
     event.stopPropagation()
+    if (touchLayout && !endTouchPressForMenu()) return
     // Main Stage 8K Blocking B-3 — captured HERE, at the earliest possible
     // moment the context interaction begins, before the menu item the user
     // is about to click can ever receive its own native focus and
@@ -3262,6 +3545,7 @@ export function FormalPlaySurface({
     if (modalLocked) return
     event.preventDefault()
     event.stopPropagation()
+    if (touchLayout && !endTouchPressForMenu()) return
     // Main Stage 8K Blocking B-3 — see `openCardContextMenu`'s identical
     // capture just above for why this must happen here and not later.
     contextInteractionOriginRef.current = lastFocusedElementRef.current
@@ -3300,6 +3584,11 @@ export function FormalPlaySurface({
       ? runtimeAssets[enlargedContent.imageAssetId]
       : undefined
   const browseContextMenu = deckBrowser?.contextMenu ?? null
+  const browseSelectedId = deckBrowser?.selectedCardId ?? null
+  function cardNameOf(instanceId: InstanceId): string {
+    const instance = table.cardInstances[instanceId]
+    return (instance && table.cardContents[instance.contentId]?.name) || String(instanceId)
+  }
 
   // Hands-on fix — a background image is defined once here and rendered in
   // exactly ONE of two places below, never both: while a deck is loaded it
@@ -3316,8 +3605,103 @@ export function FormalPlaySurface({
   ) : null
   const deckSurfaceActive = deckLoaded && Boolean(table.deck)
 
+  // Phase 4-A — the menu items themselves, shared by the PC (pointer-anchored)
+  // and touch (centred) frames so the two can never offer different actions.
+  const cardMenuItems = (cardId: InstanceId) => (
+    <>
+      <button
+        type="button"
+        role="menuitem"
+        className="formal-context-menu-item"
+        onClick={() => flipCard(cardId)}
+      >
+        表裏を切り替える
+      </button>
+      <button
+        type="button"
+        role="menuitem"
+        className="formal-context-menu-item"
+        onClick={() => rotateCard(cardId)}
+      >
+        90°回転
+      </button>
+      <button
+        type="button"
+        role="menuitem"
+        className="formal-context-menu-item"
+        onClick={() => resetCardOrientation(cardId)}
+      >
+        正位置に戻す
+      </button>
+      <button
+        type="button"
+        role="menuitem"
+        className="formal-context-menu-item"
+        onClick={() => returnCard(cardId, 'top')}
+      >
+        山札の上へ戻す
+      </button>
+      <button
+        type="button"
+        role="menuitem"
+        className="formal-context-menu-item"
+        onClick={() => returnCard(cardId, 'bottom')}
+      >
+        山札の下へ戻す
+      </button>
+      <button
+        type="button"
+        role="menuitem"
+        className="formal-context-menu-item"
+        onClick={() => requestRemoveCard(cardId)}
+      >
+        取り除く
+      </button>
+    </>
+  )
+  const deckMenuItems = (
+    <>
+      <button
+        type="button"
+        role="menuitem"
+        className="formal-context-menu-item"
+        onClick={requestBrowseConfirm}
+      >
+        山札を見る
+      </button>
+      <button
+        type="button"
+        role="menuitem"
+        className="formal-context-menu-item"
+        onClick={shuffleDeckOnly}
+      >
+        シャッフル
+      </button>
+      <button
+        type="button"
+        role="menuitem"
+        className="formal-context-menu-item"
+        onClick={requestReturnAllAndShuffle}
+      >
+        盤面上のカードをすべて戻してシャッフル
+      </button>
+    </>
+  )
+  // Phase 4-A — on touch, a confirmation closes only through its own buttons.
+  // The blank-board handler would otherwise dismiss it on the way down and let
+  // the rest of that tap reach the control underneath.
+  const confirmBackdropGuard = touchLayout
+    ? { onPointerDown: (event: ReactPointerEvent<HTMLDivElement>) => event.stopPropagation() }
+    : {}
+
   return (
-    <main className="formal-play" data-testid="formal-play">
+    <main
+      className={touchLayout ? 'formal-play touch-layout' : 'formal-play'}
+      data-testid="formal-play"
+      onPointerDownCapture={onSurfacePointerDownCapture}
+      onClickCapture={onSurfaceClickCapture}
+      onDoubleClickCapture={onSurfaceDoubleClickCapture}
+    >
       <section ref={boardSectionRef} className="formal-board" aria-label="Play board" data-testid="formal-board">
         {/*
          * §13/§36/§37 — a background image is a pure presentation layer: full
@@ -3400,6 +3784,45 @@ export function FormalPlaySurface({
           </button>
         ) : null}
 
+        {touchLayout && deckLoaded && table.deck ? (
+          <>
+            <div className="formal-touch-actions" data-testid="formal-touch-actions">
+              <button
+                type="button"
+                data-testid="formal-touch-deck-button"
+                aria-haspopup="menu"
+                disabled={viewLocked}
+                onClick={() => openTouchMenu('deck')}
+              >
+                山札操作
+                <small>{deckCount}枚</small>
+              </button>
+              <button
+                type="button"
+                data-testid="formal-touch-card-button"
+                aria-haspopup="menu"
+                disabled={viewLocked || selectedBoardCardId === null}
+                onClick={() => {
+                  if (selectedBoardCardId !== null) openTouchMenu(selectedBoardCardId)
+                }}
+              >
+                カード操作
+                <small>{selectedBoardCardId === null ? '未選択' : '選択中'}</small>
+              </button>
+            </div>
+            <button
+              type="button"
+              className="formal-touch-view-toggle"
+              data-testid="formal-touch-view-toggle"
+              aria-expanded={viewPanelOpen}
+              onClick={() => setViewPanelOpen((open) => !open)}
+            >
+              表示
+              <small>{viewPanelOpen ? '閉じる' : `${formatZoomPercent(view.zoom)}%`}</small>
+            </button>
+          </>
+        ) : null}
+
         {/*
          * Stage 8F — View controls: a small bottom-right corner overlay
          * (§38 — clear of the top-left menu, top-right Draw button, and the
@@ -3408,7 +3831,7 @@ export function FormalPlaySurface({
          * or the board's own pointer handlers (§39) — no `stopPropagation()`
          * needed, same reasoning Deck Browse's own backdrop already uses.
          */}
-        {deckLoaded && table.deck ? (
+        {deckLoaded && table.deck && (!touchLayout || viewPanelOpen) ? (
           <div className="formal-view-controls" data-testid="formal-view-controls">
             {/*
              * Hands-on fix — the slider is the primary zoom control (+/-/Fit
@@ -3428,7 +3851,10 @@ export function FormalPlaySurface({
               step={0.01}
               value={view.zoom}
               disabled={viewLocked || viewLockOn}
-              onChange={(event) => setZoomTo(Number(event.target.value))}
+              onChange={(event) => {
+                if (isSliderBlocked(event.currentTarget)) return
+                setZoomTo(Number(event.target.value))
+              }}
             />
             <div className="formal-view-controls-row">
               {/*
@@ -3502,6 +3928,9 @@ export function FormalPlaySurface({
             onPointerMove={onDeckLayerPointerMove}
             onPointerUp={onDeckLayerPointerUp}
             onPointerCancel={onDeckLayerPointerCancel}
+            // Phase 4-A — a long press on empty board has no menu of ours, and
+            // must not open the browser's. Cards and the Deck stop their own.
+            onContextMenu={touchLayout ? (event) => event.preventDefault() : undefined}
             // Hands-on Follow-up — the pointer leaving the WHOLE layer (e.g.
             // onto the top-left menu overlay) is not itself a `pointermove`,
             // so the proximity check inside `onDeckLayerPointerMove` never
@@ -3863,103 +4292,75 @@ export function FormalPlaySurface({
             </div>
 
             {contextMenu?.kind === 'card' && contextMenuCard ? (
-              <div
-                className="formal-context-menu"
-                role="menu"
-                aria-label="カードメニュー"
-                data-testid="formal-card-context-menu"
-                style={{ left: contextMenu.x, top: contextMenu.y }}
-                onPointerDown={(event) => event.stopPropagation()}
-              >
-                <button
-                  type="button"
-                  role="menuitem"
-                  className="formal-context-menu-item"
-                  onClick={() => flipCard(contextMenu.cardId)}
+              touchLayout ? (
+                <FormalTouchMenu
+                  title={touchMenuCardTitle(contextMenu.cardId)}
+                  menuLabel="カードメニュー"
+                  testId="formal-card-context-menu"
+                  onClose={() => setContextMenu(null)}
                 >
-                  表裏を切り替える
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  className="formal-context-menu-item"
-                  onClick={() => rotateCard(contextMenu.cardId)}
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="formal-context-menu-item"
+                    onClick={() => openCardDetailFromMenu(contextMenu.cardId)}
+                  >
+                    詳細を見る
+                  </button>
+                  {cardMenuItems(contextMenu.cardId)}
+                </FormalTouchMenu>
+              ) : (
+                <div
+                  className="formal-context-menu"
+                  role="menu"
+                  aria-label="カードメニュー"
+                  data-testid="formal-card-context-menu"
+                  style={{ left: contextMenu.x, top: contextMenu.y }}
+                  onPointerDown={(event) => event.stopPropagation()}
                 >
-                  90°回転
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  className="formal-context-menu-item"
-                  onClick={() => resetCardOrientation(contextMenu.cardId)}
-                >
-                  正位置に戻す
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  className="formal-context-menu-item"
-                  onClick={() => returnCard(contextMenu.cardId, 'top')}
-                >
-                  山札の上へ戻す
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  className="formal-context-menu-item"
-                  onClick={() => returnCard(contextMenu.cardId, 'bottom')}
-                >
-                  山札の下へ戻す
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  className="formal-context-menu-item"
-                  onClick={() => requestRemoveCard(contextMenu.cardId)}
-                >
-                  取り除く
-                </button>
-              </div>
+                  {cardMenuItems(contextMenu.cardId)}
+                </div>
+              )
             ) : null}
 
             {contextMenu?.kind === 'deck' ? (
-              <div
-                className="formal-context-menu"
-                role="menu"
-                aria-label="山札メニュー"
-                data-testid="formal-deck-context-menu"
-                style={{ left: contextMenu.x, top: contextMenu.y }}
-                onPointerDown={(event) => event.stopPropagation()}
-              >
-                <button
-                  type="button"
-                  role="menuitem"
-                  className="formal-context-menu-item"
-                  onClick={requestBrowseConfirm}
+              touchLayout ? (
+                <FormalTouchMenu
+                  title={`山札（${deckCount}枚）`}
+                  menuLabel="山札メニュー"
+                  testId="formal-deck-context-menu"
+                  onClose={() => setContextMenu(null)}
                 >
-                  山札を見る
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  className="formal-context-menu-item"
-                  onClick={shuffleDeckOnly}
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="formal-context-menu-item"
+                    disabled={deckCount === 0}
+                    onClick={() => {
+                      drawCard()
+                      setContextMenu(null)
+                    }}
+                  >
+                    1枚引く
+                  </button>
+                  {deckMenuItems}
+                </FormalTouchMenu>
+              ) : (
+                <div
+                  className="formal-context-menu"
+                  role="menu"
+                  aria-label="山札メニュー"
+                  data-testid="formal-deck-context-menu"
+                  style={{ left: contextMenu.x, top: contextMenu.y }}
+                  onPointerDown={(event) => event.stopPropagation()}
                 >
-                  シャッフル
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  className="formal-context-menu-item"
-                  onClick={requestReturnAllAndShuffle}
-                >
-                  盤面上のカードをすべて戻してシャッフル
-                </button>
-              </div>
+                  {deckMenuItems}
+                </div>
+              )
             ) : null}
 
             {contextMenu?.kind === 'returnAllConfirm' ? (
-              <div className="formal-confirm-backdrop" data-testid="formal-return-all-confirm">
+              <div className="formal-confirm-backdrop" data-testid="formal-return-all-confirm" {...confirmBackdropGuard}>
                 <div
                   ref={returnAllConfirmDialogRef}
                   className="formal-confirm-dialog"
@@ -3991,7 +4392,7 @@ export function FormalPlaySurface({
             ) : null}
 
             {contextMenu?.kind === 'browseConfirm' ? (
-              <div className="formal-confirm-backdrop" data-testid="formal-browse-confirm">
+              <div className="formal-confirm-backdrop" data-testid="formal-browse-confirm" {...confirmBackdropGuard}>
                 <div
                   className="formal-confirm-dialog"
                   role="alertdialog"
@@ -4013,7 +4414,7 @@ export function FormalPlaySurface({
             ) : null}
 
             {contextMenu?.kind === 'removeConfirm' ? (
-              <div className="formal-confirm-backdrop" data-testid="formal-remove-confirm">
+              <div className="formal-confirm-backdrop" data-testid="formal-remove-confirm" {...confirmBackdropGuard}>
                 <div
                   ref={removeConfirmDialogRef}
                   className="formal-confirm-dialog"
@@ -4156,6 +4557,31 @@ export function FormalPlaySurface({
                   </div>
                 )}
               </div>
+              {touchLayout && deckInstanceIds.length > 0 ? (
+                <footer className="formal-deck-browser-actions" data-testid="formal-deck-browser-actions">
+                  <span>
+                    {browseSelectedId === null ? 'カードをタップして選択' : cardNameOf(browseSelectedId)}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={browseSelectedId === null}
+                    onClick={() => {
+                      if (browseSelectedId !== null) enlargeBrowseCard(browseSelectedId)
+                    }}
+                  >
+                    拡大する
+                  </button>
+                  <button
+                    type="button"
+                    disabled={browseSelectedId === null}
+                    onClick={() => {
+                      if (browseSelectedId !== null) takeOutBrowseCard(browseSelectedId)
+                    }}
+                  >
+                    取り出す
+                  </button>
+                </footer>
+              ) : null}
             </div>
 
             {enlargedCardId ? (
@@ -4180,14 +4606,43 @@ export function FormalPlaySurface({
                   ) : (
                     <strong>{enlargedContent?.name ?? enlargedCardId}</strong>
                   )}
-                  <button type="button" className="formal-deck-browser-enlarge-close" onClick={closeBrowseEnlarge}>
-                    閉じる
-                  </button>
+                  {touchLayout ? (
+                    <div className="formal-deck-browser-enlarge-actions">
+                      <button type="button" onClick={() => takeOutBrowseCard(enlargedCardId)}>
+                        取り出す
+                      </button>
+                      <button type="button" onClick={closeBrowseEnlarge}>
+                        閉じる
+                      </button>
+                    </div>
+                  ) : (
+                    <button type="button" className="formal-deck-browser-enlarge-close" onClick={closeBrowseEnlarge}>
+                      閉じる
+                    </button>
+                  )}
                 </div>
               </div>
             ) : null}
 
-            {browseContextMenu ? (
+            {browseContextMenu && touchLayout ? (
+              <FormalTouchMenu
+                title={cardNameOf(browseContextMenu.cardId)}
+                menuLabel="山札カードメニュー"
+                testId="formal-deck-browser-card-menu"
+                onClose={() => setDeckBrowser({ ...deckBrowser, contextMenu: null })}
+              >
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="formal-context-menu-item"
+                  onClick={() => takeOutBrowseCard(browseContextMenu.cardId)}
+                >
+                  取り出す
+                </button>
+              </FormalTouchMenu>
+            ) : null}
+
+            {browseContextMenu && !touchLayout ? (
               <div
                 className="formal-context-menu"
                 role="menu"
@@ -4282,6 +4737,11 @@ export function FormalPlaySurface({
           </p>
         ) : null}
       </section>
+      {touchLayout ? (
+        <p className="formal-orientation-hint" role="note" data-testid="formal-orientation-hint">
+          端末を横向きにすると、盤面を大きく表示できます
+        </p>
+      ) : null}
     </main>
   )
 }

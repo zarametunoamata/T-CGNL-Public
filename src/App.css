@@ -724,6 +724,10 @@ button.secondary:hover,
      all (plain arrow). `:active` (native, no new state) covers "currently
      being dragged" without touching Pan's own gesture logic. */
   cursor: grab;
+  /* Phase 4-A — as on the Deck and Cards: without it a finger dragging empty
+     board is taken over by the browser and the Pan is cancelled. No effect on
+     mouse input. */
+  touch-action: none;
 }
 
 .formal-deck-loaded:active {
@@ -1881,4 +1885,367 @@ button.secondary:hover,
   font-size: 0.85rem;
   color: #5a6470;
   text-align: center;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Phase 4-A — touch layout for Formal Play.                                  */
+/*                                                                            */
+/* Every rule here is scoped to `.touch-layout`, a class `useTouchLayout` adds */
+/* only on touch devices, so nothing below can reach the PC layout.           */
+/* -------------------------------------------------------------------------- */
+
+/*
+ * `dvh` is the height actually visible while a mobile browser's own bars are
+ * showing; `100vh` is taller than that and would push the board's bottom edge
+ * off-screen. The board keeps its 16:9 ratio.
+ */
+.formal-play.touch-layout {
+  --formal-card-image-height: min(68dvh, 520px, calc(100dvh - 130px));
+  --touch-edge: 6px;
+  min-height: 100dvh;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.touch-layout .formal-board {
+  width: min(100%, calc(100dvh * 16 / 9));
+}
+
+/* The board state is not saved, so an accidental pull-to-refresh would lose the game. */
+html:has(.formal-play.touch-layout),
+body:has(.formal-play.touch-layout) {
+  overscroll-behavior: none;
+}
+
+body:has(.formal-play.touch-layout) {
+  min-height: 100dvh;
+}
+
+/* No double-tap page zoom on quick repeated presses. */
+.touch-layout button,
+.touch-layout input {
+  touch-action: manipulation;
+}
+
+.touch-layout small {
+  display: block;
+  font-size: 0.68rem;
+  font-weight: 400;
+  line-height: 1.2;
+}
+
+/*
+ * Landscape — the official play layout. Controls sit in one narrow column on
+ * each side, `position: fixed` against the screen edge rather than the board:
+ * on a screen wider than 16:9 they land in the empty margins beside the board,
+ * and on an exactly 16:9 screen they cover only its outer edges.
+ */
+.touch-layout .formal-menu,
+.touch-layout .formal-draw-button,
+.touch-layout .formal-touch-actions,
+.touch-layout .formal-touch-view-toggle {
+  position: fixed;
+  z-index: 5;
+}
+
+.touch-layout .formal-menu {
+  top: var(--touch-edge);
+  left: var(--touch-edge);
+}
+
+.touch-layout .formal-menu-button {
+  width: 60px;
+  height: 44px;
+}
+
+.touch-layout .formal-menu-item {
+  min-height: 44px;
+  font-size: 0.95rem;
+}
+
+.touch-layout .formal-draw-button,
+.touch-layout .formal-touch-actions button,
+.touch-layout .formal-touch-view-toggle {
+  width: 60px;
+  height: 48px;
+  padding: 0 2px;
+  border-radius: 8px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+
+.touch-layout .formal-draw-button {
+  top: var(--touch-edge);
+  right: var(--touch-edge);
+}
+
+.formal-touch-actions {
+  bottom: var(--touch-edge);
+  left: var(--touch-edge);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.formal-touch-view-toggle {
+  right: var(--touch-edge);
+  bottom: var(--touch-edge);
+}
+
+.formal-touch-actions button:disabled {
+  opacity: 0.6;
+}
+
+.touch-layout .formal-view-controls {
+  position: fixed;
+  right: calc(var(--touch-edge) + 66px);
+  bottom: var(--touch-edge);
+  width: 340px;
+  background: #ffffff;
+}
+
+.touch-layout .formal-view-zoom-slider {
+  height: 32px;
+}
+
+.touch-layout .formal-view-zoom-button {
+  width: 44px;
+  height: 44px;
+}
+
+.touch-layout .formal-view-lock-button,
+.touch-layout .formal-view-fit-button {
+  height: 44px;
+}
+
+/* Clear of the menu column, with the overlay below the file name rather than on top of it. */
+.touch-layout .formal-board .import-file-name {
+  margin-left: 76px;
+}
+
+.touch-layout .formal-import-overlay {
+  top: 32px;
+  width: min(calc(100% - 144px), 520px);
+  max-height: calc(100% - 40px);
+}
+
+/* There is no hover to strengthen the handle on touch, so it is always at full strength. */
+.touch-layout .formal-card-rotate-handle {
+  background: rgb(122 158 199 / 92%);
+}
+
+.touch-layout .formal-card-rotate-icon {
+  opacity: 1;
+}
+
+.formal-orientation-hint {
+  display: none;
+}
+
+/* --- Menus and dialogs ---------------------------------------------------- */
+
+.formal-touch-menu-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgb(26 32 44 / 30%);
+  cursor: default;
+  touch-action: none;
+}
+
+.formal-touch-menu {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: min(calc(100vw - 16px), 440px);
+  max-height: calc(100dvh - 16px);
+  border-radius: 12px;
+  background: #ffffff;
+  color: #1a202c;
+  box-shadow: 0 12px 30px rgb(0 0 0 / 30%);
+  overflow: hidden;
+}
+
+.formal-touch-menu-header {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 8px 6px 16px;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.formal-touch-menu-header strong {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.formal-touch-menu-header button {
+  flex: 0 0 auto;
+  min-height: 44px;
+}
+
+.formal-touch-menu-items {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  padding: 8px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+}
+
+.formal-touch-menu-items .formal-context-menu-item {
+  min-height: 44px;
+  background: #eef2f7;
+  font-size: 0.88rem;
+  white-space: normal;
+  touch-action: pan-y;
+}
+
+.formal-touch-menu-items .formal-context-menu-item:disabled {
+  opacity: 0.5;
+}
+
+/* Over the whole screen, so the fixed controls around the board are covered too. */
+.touch-layout .formal-confirm-backdrop {
+  position: fixed;
+  z-index: 30;
+}
+
+.touch-layout .formal-confirm-actions button,
+.touch-layout .formal-deck-browser-close,
+.touch-layout .formal-settings-close,
+.touch-layout .formal-card-detail-close {
+  min-height: 44px;
+}
+
+.touch-layout .formal-deck-browser,
+.touch-layout .formal-settings {
+  max-height: min(calc(100dvh - 16px), 640px);
+}
+
+.touch-layout .formal-deck-browser-header,
+.touch-layout .formal-settings-header,
+.touch-layout .formal-card-detail-header {
+  padding: 6px 8px 6px 16px;
+}
+
+.formal-deck-browser-actions {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px 6px 16px;
+  border-top: 1px solid #e2e8f0;
+}
+
+.formal-deck-browser-actions span {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 0.85rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.formal-deck-browser-actions button,
+.formal-deck-browser-enlarge-actions button {
+  flex: 0 0 auto;
+  min-height: 44px;
+}
+
+.formal-deck-browser-actions button:disabled {
+  opacity: 0.5;
+}
+
+.formal-deck-browser-enlarge-actions {
+  display: flex;
+  gap: 10px;
+}
+
+/*
+ * Portrait — viewing and basic operation only. The same controls form one row
+ * directly below the board (a full-width 16:9 board is 56.25vw tall) so they
+ * cover none of it, followed by the suggestion to turn the device.
+ */
+@media (orientation: portrait) {
+  .formal-play.touch-layout {
+    --touch-row-top: calc(56.25vw + 8px);
+    /* The row: a 48px menu button and four equal cells, with 6px gaps and edges. */
+    --touch-cell: calc((100vw - 48px - 36px) / 4);
+  }
+
+  .touch-layout .formal-menu,
+  .touch-layout .formal-draw-button,
+  .touch-layout .formal-touch-actions,
+  .touch-layout .formal-touch-view-toggle {
+    top: var(--touch-row-top);
+    bottom: auto;
+  }
+
+  .touch-layout .formal-menu-button {
+    width: 48px;
+    height: 48px;
+  }
+
+  .touch-layout .formal-touch-actions {
+    left: 60px;
+    flex-direction: row;
+    gap: 6px;
+  }
+
+  .touch-layout .formal-draw-button,
+  .touch-layout .formal-touch-actions button,
+  .touch-layout .formal-touch-view-toggle {
+    width: var(--touch-cell);
+  }
+
+  .touch-layout .formal-draw-button {
+    right: calc(var(--touch-cell) + 12px);
+  }
+
+  .touch-layout .formal-view-controls {
+    top: calc(var(--touch-row-top) + 56px);
+    right: var(--touch-edge);
+    bottom: auto;
+    width: min(340px, calc(100vw - 12px));
+  }
+
+  .touch-layout .formal-board .import-file-name {
+    margin-left: 10px;
+  }
+
+  .touch-layout .formal-import-overlay {
+    width: calc(100% - 16px);
+  }
+
+  /* Both handles would be larger than the Card itself here; rotating stays available from the menu. */
+  .touch-layout .formal-card-rotate-layer,
+  .touch-layout .formal-deck-resize-handle {
+    display: none;
+  }
+
+  .formal-orientation-hint {
+    display: block;
+    margin: 76px 16px 0;
+    padding: 10px 14px;
+    border: 1px solid #44546a;
+    border-radius: 10px;
+    background: rgb(56 84 111 / 35%);
+    color: #e6ecf5;
+    font-size: 0.9rem;
+    text-align: center;
+  }
 }
