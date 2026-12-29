@@ -37,6 +37,7 @@ import {
 } from './creatorLibraryController'
 import { CreatorNavigation } from './CreatorNavigation'
 import { playableConversionMessage } from './playableConversionMessage'
+import { HelpDialog } from '../help/HelpDialog'
 import { ReplacementSaveDialog } from './ReplacementSaveDialog'
 import { BulkImageImportDialog } from './BulkImageImportDialog'
 import { createSessionImageCards } from './bulkImageCards'
@@ -880,6 +881,7 @@ export function CreatorApp({
    * one-frame `disabled` fan-out — the Stage 9B-4 flicker).
    */
   const touchLayout = useTouchLayout()
+  const [helpOpen, setHelpOpen] = useState(false)
 
   // Phase 4-B — a phone screen shows a fraction of the page, and the button that
   // switches screens is often pinned far below its top. Start each screen where
@@ -911,12 +913,20 @@ export function CreatorApp({
     >
       <header className="creator-header">
         <h1>Deck Creator</h1>
-        {onExitToPlayTable ? (
-          <button type="button" className="link" onClick={requestExitToPlayTable}>
-            Core play table
+        <div className="creator-header-actions">
+          <button type="button" className="link creator-help-button" onClick={() => setHelpOpen(true)}>
+            使い方
           </button>
-        ) : null}
+          {onExitToPlayTable ? (
+            <button type="button" className="link" onClick={requestExitToPlayTable}>
+              Core play table
+            </button>
+          ) : null}
+        </div>
       </header>
+      {helpOpen ? (
+        <HelpDialog onClose={() => setHelpOpen(false)} returnFocusTo=".creator-help-button" />
+      ) : null}
 
       {/*
         Non-visual probe: unsaved state plus the developer-facing project

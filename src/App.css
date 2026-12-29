@@ -673,6 +673,7 @@ button.secondary:hover,
  * expressed only through color (`.secondary`, applied to the Deck Creator
  * button alongside this class).
  */
+.formal-empty-help,
 .formal-load-deck,
 .formal-creator-entry {
   height: 52px;

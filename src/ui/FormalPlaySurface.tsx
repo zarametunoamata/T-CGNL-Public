@@ -27,6 +27,7 @@ import { RuntimeAssetImage } from './RuntimeAssetImage'
 import { retainPreloadedAsset, type PreloadHandle } from './runtimeAssetCache'
 import { ImportWarningConfirm, type ImportConfirmState } from './ImportWarningConfirm'
 import { FormalSettingsModal } from './FormalSettingsModal'
+import { HelpDialog } from './help/HelpDialog'
 import { CardDetailModal } from './CardDetailModal'
 import { FormalTouchMenu } from './FormalTouchMenu'
 import { useTouchLayout } from './useTouchLayout'
@@ -1189,6 +1190,8 @@ export function FormalPlaySurface({
   // Ctrl+Shift+D reason) — the actual Settings VALUES are the `settings` prop,
   // owned by App so they survive this component unmounting.
   const [settingsOpen, setSettingsOpen] = useState(false)
+  // The user guide: `null` while closed, otherwise the control that focus returns to.
+  const [helpOpener, setHelpOpener] = useState<string | null>(null)
 
   // Main Stage 8H — Card Detail. Holds only the target Card's instanceId, the
   // SAME "just an identity, resolve everything else from Core each render"
@@ -1417,7 +1420,8 @@ export function FormalPlaySurface({
   // Card Detail's own backdrop is a further full-board `position: fixed`
   // overlay exactly like Settings/Browse's own (see `CardDetailModal`'s doc
   // comment) — so none of the three can ever be open together in practice.
-  const modalLocked = deckBrowser !== null || settingsOpen || cardDetail !== null
+  const modalLocked =
+    deckBrowser !== null || settingsOpen || cardDetail !== null || helpOpener !== null
 
   /**
    * Stage 8G Hands-on Follow-up 2 §3-§8 — View Lock: a user-facing toggle
@@ -1590,8 +1594,8 @@ export function FormalPlaySurface({
 
   // §31 — same reason, for Settings.
   useEffect(() => {
-    onSettingsOpenChange(settingsOpen)
-  }, [settingsOpen, onSettingsOpenChange])
+    onSettingsOpenChange(settingsOpen || helpOpener !== null)
+  }, [settingsOpen, helpOpener, onSettingsOpenChange])
 
   /**
    * §41 — Esc closes Settings. No priority chain is needed (unlike Browse's):
@@ -1639,6 +1643,13 @@ export function FormalPlaySurface({
     if (deckBrowser || importPending || importConfirm !== null) return
     setMenuOpen(false)
     setSettingsOpen(true)
+  }
+
+  /** Refused in the same situations as Settings: an Import may be about to replace the session. */
+  function openHelp(opener: string): void {
+    if (deckBrowser || importPending || importConfirm !== null) return
+    setMenuOpen(false)
+    setHelpOpener(opener)
   }
 
   function closeSettings(): void {
@@ -3840,6 +3851,15 @@ export function FormalPlaySurface({
               >
                 設定
               </button>
+              <button
+                type="button"
+                role="menuitem"
+                className="formal-menu-item"
+                disabled={importPending || importConfirm !== null}
+                onClick={() => openHelp('.formal-menu-button')}
+              >
+                使い方
+              </button>
             </div>
           ) : null}
         </div>
@@ -4562,6 +4582,14 @@ export function FormalPlaySurface({
               <button type="button" className="formal-creator-entry secondary" onClick={onOpenCreator}>
                 Deck Creator
               </button>
+              <button
+                type="button"
+                className="formal-empty-help secondary"
+                disabled={importPending || importConfirm !== null}
+                onClick={() => openHelp('.formal-empty-help')}
+              >
+                使い方
+              </button>
             </div>
           </div>
         )}
@@ -4807,6 +4835,10 @@ export function FormalPlaySurface({
               )
             })()
           : null}
+
+        {helpOpener !== null ? (
+          <HelpDialog onClose={() => setHelpOpener(null)} returnFocusTo={helpOpener} />
+        ) : null}
 
         <input
           ref={fileInputRef}

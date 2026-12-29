@@ -1,0 +1,215 @@
+/*
+ * The user guide. One layout for PC and phones: a centred panel that becomes
+ * the whole screen where there is no room around it. Only `.help-body` scrolls,
+ * so the title and 閉じる stay in view at every position.
+ */
+.help-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60; /* above every Play overlay (30) and Creator dialog (50) */
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgb(26 32 44 / 55%);
+}
+
+.help-dialog {
+  display: flex;
+  flex-direction: column;
+  width: min(100%, 760px);
+  height: 100%;
+  max-height: 860px;
+  border-radius: 12px;
+  background: #ffffff;
+  color: #1a202c;
+  box-shadow: 0 16px 40px rgb(0 0 0 / 30%);
+  overflow: hidden;
+}
+
+.help-header {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 8px 12px 8px 24px;
+  border-bottom: 1px solid #d9dfe7;
+}
+
+.help-header h2 {
+  margin: 0;
+  font-size: 1.15rem;
+}
+
+.help-dialog button {
+  border: 1px solid #b6c0cb;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #1a202c;
+  font: inherit;
+  cursor: pointer;
+}
+
+.help-dialog .help-close {
+  min-height: 44px;
+  padding: 0 18px;
+  border-color: #1f3a56;
+  background: #1f3a56;
+  color: #ffffff;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.help-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 16px 24px 32px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  font-size: 1rem;
+  line-height: 1.75;
+  overflow-wrap: anywhere;
+}
+
+/* These take focus only to move the reading position; the section heading shows where that is. */
+.help-body:focus,
+.help-body [tabindex='-1']:focus {
+  outline: none;
+}
+
+.help-body:focus-visible {
+  outline: 2px solid #2b6cb0;
+  outline-offset: -2px;
+}
+
+.help-body p,
+.help-body ul,
+.help-body ol {
+  margin: 0 0 12px;
+}
+
+.help-body ul,
+.help-body ol {
+  padding-left: 1.5em;
+}
+
+.help-body li {
+  margin-bottom: 4px;
+}
+
+.help-body h3 {
+  margin: 0 0 12px;
+  font-size: 1.2rem;
+  line-height: 1.4;
+}
+
+.help-body h4 {
+  margin: 20px 0 8px;
+  font-size: 1rem;
+}
+
+.help-body a {
+  color: #1d5fa8;
+}
+
+.help-contents {
+  padding: 12px 16px;
+  border-radius: 8px;
+  background: #f1f4f8;
+}
+
+.help-contents h3 {
+  margin-bottom: 4px;
+  font-size: 1rem;
+}
+
+.help-contents ol {
+  margin: 0;
+}
+
+.help-contents li {
+  margin: 0;
+}
+
+.help-dialog .help-contents button {
+  width: 100%;
+  min-height: 44px;
+  padding: 4px 0;
+  border: 0;
+  background: transparent;
+  color: #1d5fa8;
+  text-align: left;
+  text-decoration: underline;
+}
+
+.help-section {
+  padding-top: 28px;
+}
+
+.help-dialog .help-to-contents {
+  min-height: 44px;
+  margin-top: 4px;
+  padding: 0 14px;
+  font-size: 0.9rem;
+}
+
+.help-notice {
+  margin-bottom: 12px;
+  padding: 12px 16px;
+  border: 1px solid #d9a441;
+  border-radius: 8px;
+  background: #fff8e6;
+}
+
+.help-notice p:last-child {
+  margin-bottom: 0;
+}
+
+.help-operations {
+  margin: 0 0 12px;
+  border-top: 1px solid #d9dfe7;
+}
+
+.help-operations > div {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  gap: 0 16px;
+  padding: 8px 0;
+  border-bottom: 1px solid #d9dfe7;
+}
+
+.help-operations dt {
+  font-weight: 700;
+}
+
+.help-operations dd {
+  margin: 0;
+}
+
+@media (max-width: 760px), (max-height: 500px) {
+  .help-backdrop {
+    padding: 0;
+  }
+
+  .help-dialog {
+    width: 100%;
+    max-height: none;
+    border-radius: 0;
+  }
+
+  .help-header {
+    padding: 4px max(8px, env(safe-area-inset-right)) 4px max(16px, env(safe-area-inset-left));
+  }
+
+  .help-body {
+    padding: 12px max(16px, env(safe-area-inset-right)) calc(24px + env(safe-area-inset-bottom))
+      max(16px, env(safe-area-inset-left));
+  }
+}
+
+@media (max-width: 520px) {
+  .help-operations > div {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
