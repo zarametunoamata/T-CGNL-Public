@@ -312,6 +312,30 @@ export function FormalSettingsModal({ settings, onSettingsChange, onClose }: For
               山札から直接ドラッグ（今後対応）
             </label>
           </section>
+
+          <section className="formal-settings-section">
+            <h3>ドロー時のカードの向き</h3>
+            <label className="formal-settings-radio">
+              <input
+                type="radio"
+                name="formal-settings-draw-face"
+                data-testid="formal-settings-draw-face-back"
+                checked={settings.drawFace === 'back'}
+                onChange={() => onSettingsChange((current) => ({ ...current, drawFace: 'back' }))}
+              />
+              裏向き
+            </label>
+            <label className="formal-settings-radio">
+              <input
+                type="radio"
+                name="formal-settings-draw-face"
+                data-testid="formal-settings-draw-face-front"
+                checked={settings.drawFace === 'front'}
+                onChange={() => onSettingsChange((current) => ({ ...current, drawFace: 'front' }))}
+              />
+              表向き
+            </label>
+          </section>
         </div>
       </div>
     </div>

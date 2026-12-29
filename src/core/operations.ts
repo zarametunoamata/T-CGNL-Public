@@ -28,13 +28,15 @@ export interface RegisterDeckOperation {
 export interface DrawTopCardOperation {
   readonly type: 'drawTopCard'
   readonly boardPosition: Point
+  /** The side the drawn card shows. Omitted means `'back'`. */
+  readonly face?: CardFace
 }
 
 /**
  * Stage 8D — Deck Browse "取り出す" (take out): the one Deck→Board transition
  * that can target ANY current Deck member, not only the top. Otherwise
- * identical to `drawTopCard` (same resulting `BoardCardState` shape: face
- * 'back', rotation 0, latest MRU) — only WHERE the removed instance comes
+ * identical to a default `drawTopCard` (same resulting `BoardCardState` shape:
+ * face 'back', rotation 0, latest MRU) — only WHERE the removed instance comes
  * from differs. Removing a single named instance while preserving every
  * other Deck member's exact relative order is not expressible as a sequence
  * of the other existing Deck operations (`drawTopCard` only ever removes
@@ -356,12 +358,16 @@ function drawTopCard(state: TableState, operation: DrawTopCardOperation): Operat
   if (!state.deck || state.deck.instanceIds.length === 0) {
     return failure(state, 'EMPTY_DECK', 'Cannot draw from an empty deck')
   }
+  const face = operation.face ?? 'back'
+  if (!isCardFace(face)) {
+    return failure(state, 'INVALID_CARD_FACE', `Unsupported card face: ${String(face)}`)
+  }
 
   const [instanceId, ...remainingInstanceIds] = state.deck.instanceIds
   const boardCard: BoardCardState = {
     instanceId,
     position: operation.boardPosition,
-    face: 'back',
+    face,
     rotation: 0,
     mru: state.nextMru,
   }

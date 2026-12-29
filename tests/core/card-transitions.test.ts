@@ -296,6 +296,37 @@ describe('Board card transitions', () => {
   })
 })
 
+describe('Draw face', () => {
+  const draw = (face?: unknown): OperationResult =>
+    applyOperation(registeredState(), {
+      type: 'drawTopCard',
+      boardPosition: { x: 1, y: 2 },
+      ...(face === undefined ? {} : { face }),
+    } as CoreOperation)
+
+  it.each([
+    [undefined, 'back'],
+    ['back', 'back'],
+    ['front', 'front'],
+  ])('draws the top card with face %s as %s, keeping the Deck order', (face, expected) => {
+    const { state } = expectSuccess(draw(face))
+    expect(state.boardCards[firstId]).toMatchObject({ face: expected, rotation: 0 })
+    expect(state.deck?.instanceIds).toEqual([secondId, thirdId])
+    expect(inspectTableState(state)).toEqual([])
+  })
+
+  it('rejects an unsupported face without drawing', () => {
+    const before = registeredState()
+    const result = applyOperation(before, {
+      type: 'drawTopCard',
+      boardPosition: { x: 1, y: 2 },
+      face: 'side',
+    } as unknown as CoreOperation)
+    expect(result).toMatchObject({ ok: false, error: { code: 'INVALID_CARD_FACE' } })
+    expect(result.state).toBe(before)
+  })
+})
+
 describe('Board transition prototype safety', () => {
   const reservedInstanceIds = ['__proto__', 'constructor', 'prototype', 'toString', 'valueOf']
   const reservedMissingCases = reservedInstanceIds.flatMap((rawInstanceId) => [

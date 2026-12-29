@@ -1,4 +1,4 @@
-import { asAssetId } from '../core'
+import { asAssetId, type CardFace } from '../core'
 import type { CgnldRuntimeAsset, SupportedCgnldImageMimeType } from '../import'
 import { prepareImageAsset, type ImageAssetError } from './creator/assetImport'
 
@@ -15,6 +15,8 @@ export interface FormalSettings {
   readonly cardBackColor: string
   readonly cardBorderMode: CardBorderMode
   readonly drawMode: DrawMode
+  /** The side a drawn card shows. Read at draw time, so cards already on the board and the Deck itself never change. */
+  readonly drawFace: CardFace
 }
 
 /** Close to the pre-8E `.formal-board-card-surface` background, so the default look barely changes. */
@@ -28,6 +30,7 @@ export function createDefaultFormalSettings(): FormalSettings {
     cardBackColor: DEFAULT_CARD_BACK_COLOR,
     cardBorderMode: 'BLACK',
     drawMode: 'BUTTON',
+    drawFace: 'back',
   }
 }
 

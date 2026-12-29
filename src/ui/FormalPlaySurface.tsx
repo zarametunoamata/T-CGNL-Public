@@ -3292,7 +3292,7 @@ export function FormalPlaySurface({
       // of sync with an existing member's own already-rendered position.
       onDrawSpawnStackChange([...resolvedSpawnStack, instanceId])
     }
-    run({ type: 'drawTopCard', boardPosition: predictedDrawPosition() })
+    run({ type: 'drawTopCard', boardPosition: predictedDrawPosition(), face: settings.drawFace })
   }
 
   function flipCard(instanceId: InstanceId): void {
