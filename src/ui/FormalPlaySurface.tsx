@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useEffectEvent,
   useLayoutEffect,
   useRef,
   useState,
@@ -11,6 +12,7 @@ import {
   type RefObject,
   type SetStateAction,
 } from 'react'
+import { flushSync } from 'react-dom'
 import type {
   CardRotation,
   CoreOperation,
@@ -675,6 +677,15 @@ interface ControlPress {
   clicked: boolean
 }
 
+/** The finger whose long press opened a menu. Lifting it must not also press whatever the menu put underneath. */
+interface LongPressFinger {
+  readonly pointerId: number
+  /** `null` while still held. */
+  liftedAt: number | null
+  /** Another finger has completed a press since, so a click without a `pointerId` is that one's. */
+  superseded: boolean
+}
+
 /**
  * Stage 8C — approximate footprint of each menu, used only to clamp its
  * pointer-anchored position fully on-board (§21). Rough by design: these
@@ -837,6 +848,7 @@ interface DeckDragState {
   readonly startView: FormalDeckView
   /** Phase 4-A — `false` until the press actually moves the Deck: past `TOUCH_DRAG_THRESHOLD_PX` for touch, on the first move for a mouse. */
   readonly moving: boolean
+  readonly longPress: boolean
   readonly startClientX: number
   readonly startClientY: number
 }
@@ -913,6 +925,15 @@ const TOUCH_DRAG_THRESHOLD_PX = 10
 function dragThresholdFor(event: ReactPointerEvent, mouseThreshold: number): number {
   return event.pointerType === 'touch' ? TOUCH_DRAG_THRESHOLD_PX : mouseThreshold
 }
+/** How long a still finger must rest on a Card or the Deck to open its menu — the usual long-press time on phones. */
+const LONG_PRESS_MS = 500
+/** A long-press timer later than this may be overdue because the page stalled; it then waits once more, this briefly, for input held up meanwhile. */
+const LONG_PRESS_LATE_MS = 20
+const LONG_PRESS_CATCH_UP_MS = 50
+/** Long presses are for fingers on the touch layout only; `multiTouchRef` rules out several at once. */
+function canLongPress(event: ReactPointerEvent, touchLayout: boolean): boolean {
+  return touchLayout && event.pointerType === 'touch'
+}
 /**
  * Main Stage 8H §4 — how long after a genuine Card Move commit a `dblclick`
  * on that SAME Card is still treated as possibly-drag-tainted rather than a
@@ -951,6 +972,7 @@ const AUTO_PAN_MAX_SPEED = 14
 interface PendingCardClickState {
   readonly pointerId: number
   readonly instanceId: InstanceId
+  readonly longPress: boolean
   readonly startClientX: number
   readonly startClientY: number
 }
@@ -1697,6 +1719,10 @@ export function FormalPlaySurface({
   const captureOwnerRef = useRef<{ readonly pointerId: number; readonly element: Element } | null>(null)
   /** Phase 4-A (M-02) — recent presses, oldest first. One entry per press, so a new press never overwrites what is known about an earlier one. */
   const controlPressesRef = useRef<ControlPress[]>([])
+  const longPressTimerRef = useRef<number | undefined>(undefined)
+  const longPressFingerRef = useRef<LongPressFinger | null>(null)
+  /** More than one finger has been down since the last time none was: no long press then, the browser's own included. */
+  const multiTouchRef = useRef(false)
   /**
    * Hands-on Follow-up 6 §7-§13 — Middle Click Face Flip. A middle
    * `pointerdown` on a Card arms this (never React state — nothing about a
@@ -1978,7 +2004,14 @@ export function FormalPlaySurface({
 
   /** On `document`: a finger can lift after the control it pressed is gone. */
   useEffect(() => {
+    function onPointerStart(event: PointerEvent): void {
+      multiTouchRef.current = event.pointerType === 'touch' && !event.isPrimary
+      if (longPressFingerRef.current?.pointerId === event.pointerId) longPressFingerRef.current = null
+    }
     function onPointerEnd(event: PointerEvent): void {
+      const finger = longPressFingerRef.current
+      if (finger?.pointerId === event.pointerId) finger.liftedAt ??= performance.now()
+      else if (finger && finger.liftedAt !== null) finger.superseded = true
       const gesturePointerId = activeGesturePointerId()
       const conflicts = gesturePointerId !== null && gesturePointerId !== event.pointerId
       for (const press of controlPressesRef.current) {
@@ -1987,9 +2020,11 @@ export function FormalPlaySurface({
         press.blocked ||= conflicts
       }
     }
+    document.addEventListener('pointerdown', onPointerStart, true)
     document.addEventListener('pointerup', onPointerEnd, true)
     document.addEventListener('pointercancel', onPointerEnd, true)
     return () => {
+      document.removeEventListener('pointerdown', onPointerStart, true)
       document.removeEventListener('pointerup', onPointerEnd, true)
       document.removeEventListener('pointercancel', onPointerEnd, true)
     }
@@ -1998,7 +2033,12 @@ export function FormalPlaySurface({
   /** Swallows the click of a press that was ruled out. `detail` is 0 for a keyboard activation, which has no press. */
   function onSurfaceClickCapture(event: ReactMouseEvent<HTMLElement>): void {
     if (event.detail === 0) return
-    const press = pressOfClick(controlFor(event.target), (event.nativeEvent as Partial<PointerEvent>).pointerId)
+    const { pointerId } = event.nativeEvent as Partial<PointerEvent>
+    if (isLongPressRelease(pointerId)) {
+      swallow(event)
+      return
+    }
+    const press = pressOfClick(controlFor(event.target), pointerId)
     if (!press) return
     press.clicked = true
     if (press.blocked || conflictsWithGesture(press.pointerId)) swallow(event)
@@ -2006,9 +2046,22 @@ export function FormalPlaySurface({
 
   /** A double-click names no pointer, but it is always made of the last two presses: both must have been allowed. */
   function onSurfaceDoubleClickCapture(event: ReactMouseEvent<HTMLElement>): void {
+    if (isLongPressRelease(undefined)) {
+      swallow(event)
+      return
+    }
     const control = controlFor(event.target)
     const presses = controlPressesRef.current.filter((press) => press.control === control).slice(-2)
     if (presses.some((press) => press.blocked || conflictsWithGesture(press.pointerId))) swallow(event)
+  }
+
+  /** Whether a click comes from the finger that opened a menu by long press. Without a `pointerId` (see `pressOfClick`), timing decides. */
+  function isLongPressRelease(pointerId: number | undefined): boolean {
+    const finger = longPressFingerRef.current
+    if (!finger) return false
+    if (pointerId !== undefined) return finger.pointerId === pointerId
+    if (finger.superseded) return false
+    return finger.liftedAt === null || performance.now() - finger.liftedAt < LATE_CLICK_WINDOW_MS
   }
 
   function swallow(event: ReactMouseEvent<HTMLElement>): void {
@@ -2445,6 +2498,7 @@ export function FormalPlaySurface({
       grabOffset: { x: pointer.x - rect.left, y: pointer.y - rect.top },
       startView: deckView,
       moving: false,
+      longPress: canLongPress(event, touchLayout),
       startClientX: event.clientX,
       startClientY: event.clientY,
     })
@@ -2615,6 +2669,7 @@ export function FormalPlaySurface({
       setPendingCardClick({
         pointerId: event.pointerId,
         instanceId,
+        longPress: canLongPress(event, touchLayout),
         startClientX: event.clientX,
         startClientY: event.clientY,
       })
@@ -2790,6 +2845,7 @@ export function FormalPlaySurface({
       const dx = event.clientX - pendingCardClick.startClientX
       const dy = event.clientY - pendingCardClick.startClientY
       if (Math.hypot(dx, dy) < dragThresholdFor(event, CARD_CLICK_DRAG_THRESHOLD_PX)) return
+      cancelLongPress()
       // §8/§10 — threshold exceeded: promote to a real drag. The grab offset
       // must be anchored to the ORIGINAL pointerdown point (`pendingCardClick.
       // startClientX/Y`), never this move event's already-moved point — using
@@ -2880,6 +2936,7 @@ export function FormalPlaySurface({
       if (!deckDrag.moving) {
         const distance = Math.hypot(event.clientX - deckDrag.startClientX, event.clientY - deckDrag.startClientY)
         if (distance < dragThresholdFor(event, 0)) return
+        cancelLongPress()
         setDeckDrag({ ...deckDrag, moving: true })
       }
       const board = liveBoardBox()
@@ -3464,18 +3521,52 @@ export function FormalPlaySurface({
   }
 
   /**
-   * Phase 4-A — a long press reaches the `contextmenu` handlers with the
-   * finger still down. The pending press is dropped so that lifting or sliding
-   * the finger afterwards cannot move anything behind the menu. Returns false
-   * while something is genuinely being dragged: no menu should open then.
+   * Phase 4-A — a long press opens the menu with the finger still down. The
+   * pending press is dropped so that lifting or sliding the finger afterwards
+   * cannot move anything behind the menu, and its click is ignored. Nothing
+   * opens while something is genuinely being dragged or with several fingers.
    */
-  function endTouchPressForMenu(): boolean {
-    if (cardDrag || cardRotate || pan || deckResize || deckDrag?.moving) return false
+  function openMenuFromPress(target: InstanceId | 'deck'): void {
+    if (multiTouchRef.current || viewLocked) return
+    if (cardDrag || cardRotate || pan || deckResize || deckDrag?.moving) return
+    const press = pendingCardClick ?? deckDrag
+    if (press) longPressFingerRef.current = { pointerId: press.pointerId, liftedAt: null, superseded: false }
     setPendingCardClick(null)
     setPendingBlankPan(null)
     setDeckDrag(null)
-    return true
+    openTouchMenu(target)
   }
+
+  function cancelLongPress(): void {
+    window.clearTimeout(longPressTimerRef.current)
+  }
+
+  /**
+   * iOS never sends `contextmenu` for a long press, so it is timed here; where
+   * the browser does send one (Android), whichever comes first opens the menu.
+   * The press being lifted, moved or interrupted changes the state this
+   * depends on, which stops the timer. `flushSync` so that no movement can
+   * still be judged against the press the menu has just replaced.
+   *
+   * After the page has stalled, the overdue timer can run before the moves and
+   * the lift that happened meanwhile are delivered. A late timer therefore lets
+   * those in first: they stop it if this was a tap or a drag after all. Only
+   * once, so that a phone whose timers always run late still gets its menu.
+   */
+  const onLongPress = useEffectEvent((target: InstanceId | 'deck') => {
+    if (target !== 'deck' && !Object.hasOwn(table.boardCards, target)) return
+    flushSync(() => openMenuFromPress(target))
+  })
+  useEffect(() => {
+    const target = pendingCardClick?.longPress ? pendingCardClick.instanceId : deckDrag?.longPress && !deckDrag.moving ? 'deck' : null
+    if (target === null) return
+    const due = performance.now() + LONG_PRESS_MS
+    longPressTimerRef.current = window.setTimeout(() => {
+      if (performance.now() - due <= LONG_PRESS_LATE_MS) onLongPress(target)
+      else longPressTimerRef.current = window.setTimeout(() => onLongPress(target), LONG_PRESS_CATCH_UP_MS)
+    }, LONG_PRESS_MS)
+    return cancelLongPress
+  }, [pendingCardClick, deckDrag])
 
   /**
    * Phase 4-A — the visible touch buttons open the SAME `contextMenu` state a
@@ -3527,7 +3618,10 @@ export function FormalPlaySurface({
     if (modalLocked) return
     event.preventDefault()
     event.stopPropagation()
-    if (touchLayout && !endTouchPressForMenu()) return
+    if (touchLayout) {
+      openMenuFromPress(cardId)
+      return
+    }
     // Main Stage 8K Blocking B-3 — captured HERE, at the earliest possible
     // moment the context interaction begins, before the menu item the user
     // is about to click can ever receive its own native focus and
@@ -3545,7 +3639,10 @@ export function FormalPlaySurface({
     if (modalLocked) return
     event.preventDefault()
     event.stopPropagation()
-    if (touchLayout && !endTouchPressForMenu()) return
+    if (touchLayout) {
+      openMenuFromPress('deck')
+      return
+    }
     // Main Stage 8K Blocking B-3 — see `openCardContextMenu`'s identical
     // capture just above for why this must happen here and not later.
     contextInteractionOriginRef.current = lastFocusedElementRef.current

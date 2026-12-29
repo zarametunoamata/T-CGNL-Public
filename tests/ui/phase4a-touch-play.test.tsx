@@ -957,3 +957,273 @@ describe('L-03 — boundaries', () => {
     expect([card(id).style.left, card(id).style.top, ...deckBox()]).toEqual(before)
   })
 })
+
+describe('Long press opens the existing menu', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+  const wait = (ms: number): void => act(() => void vi.advanceTimersByTime(ms))
+  const menu = (): HTMLElement | null => screen.queryByRole('menu')
+
+  /** The two things that can be long-pressed, each with the menu its visible button opens. */
+  const targets = {
+    Card: { element: (id: string) => card(id), x: 130, y: 130, label: 'カードメニュー', button: cardButton },
+    Deck: {
+      element: () => deck(),
+      x: 330,
+      y: 190,
+      label: '山札メニュー',
+      button: () => screen.getByTestId('formal-touch-deck-button'),
+    },
+  } as const
+  const names = Object.keys(targets) as (keyof typeof targets)[]
+
+  describe.each(names)('%s', (name) => {
+    const { element, x, y, label, button } = targets[name]
+    const down = (id: string, pointer: Pointer = {}) => fireEvent.pointerDown(element(id), at(x, y, pointer))
+    const move = (id: string, dx: number) => fireEvent.pointerMove(element(id), at(x + dx, y))
+    const up = (id: string, dx = 0) => fireEvent.pointerUp(element(id), at(x + dx, y))
+
+    it('opens after 500ms, not before, with the same items as the visible button', () => {
+      const id = renderReady()
+      const before = snapshot(id)
+      const count = deckCount()
+      down(id)
+      wait(499)
+      expect(menu()).toBeNull()
+      wait(1)
+      expect(menu()?.getAttribute('aria-label')).toBe(label)
+      const items = screen.getAllByRole('menuitem').map((item) => item.textContent)
+      move(id, 200)
+      up(id, 200)
+      expect(menu()).toBeTruthy()
+      expect(snapshot(id)).toEqual(before)
+      expect(deckCount()).toBe(count)
+
+      wait(1000)
+      tapWith(screen.getByTestId('formal-touch-menu-close'), { pointerId: 5 })
+      expect(menu()).toBeNull()
+      tapWith(button(), { pointerId: 6 })
+      expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(items)
+    })
+
+    it('a tap opens nothing, however long afterwards', () => {
+      const id = renderReady()
+      down(id)
+      wait(300)
+      up(id)
+      wait(2000)
+      expect(menu()).toBeNull()
+    })
+
+    it('a drag still moves it and never opens the menu, even when held still afterwards', () => {
+      const id = renderReady()
+      const before = snapshot(id)
+      down(id)
+      wait(300)
+      move(id, 100)
+      wait(2000)
+      expect(menu()).toBeNull()
+      up(id, 100)
+      wait(2000)
+      expect(menu()).toBeNull()
+      expect(snapshot(id)).not.toEqual(before)
+    })
+
+    it('tolerates a wobble under 10px', () => {
+      const id = renderReady()
+      down(id)
+      move(id, 9)
+      wait(500)
+      expect(menu()).toBeTruthy()
+    })
+
+    it.each(Object.keys(interruptions))('is dropped by %s', (interruption) => {
+      const id = renderReady()
+      down(id)
+      wait(300)
+      if (interruption === 'pointercancel') fireEvent.pointerCancel(element(id), at(x, y))
+      else if (interruption === 'lost capture') fireEvent.lostPointerCapture(element(id), { pointerId: 1 })
+      else interruptions[interruption]('Card move')
+      wait(2000)
+      expect(menu()).toBeNull()
+    })
+
+    it('is dropped by a second finger, and the first can still drag', () => {
+      const id = renderReady()
+      const before = snapshot(id)
+      down(id)
+      wait(300)
+      fireEvent.pointerDown(layer(), at(500, 300, second))
+      wait(2000)
+      expect(menu()).toBeNull()
+      // Nor through the browser's own long press.
+      expect(fireEvent.contextMenu(element(id))).toBe(false)
+      expect(menu()).toBeNull()
+      fireEvent.pointerUp(layer(), at(500, 300, second))
+      move(id, 100)
+      up(id, 100)
+      expect(snapshot(id)).not.toEqual(before)
+    })
+
+    it('does not start from a finger that joins another one, but works again once all are up', () => {
+      const id = renderReady()
+      fireEvent.pointerDown(drawButton(), at(20, 20))
+      down(id, second)
+      wait(2000)
+      expect(menu()).toBeNull()
+      fireEvent.pointerUp(element(id), at(x, y, second))
+      fireEvent.pointerUp(drawButton(), at(20, 20))
+      down(id, third)
+      wait(500)
+      expect(menu()).toBeTruthy()
+    })
+
+    it.each([
+      ['with pointerId on clicks', true],
+      ['without pointerId on clicks', false],
+    ])('lifting the finger presses nothing in the menu; the next tap does (%s)', (_, hasId) => {
+      const id = renderReady()
+      const before = snapshot(id)
+      const count = deckCount()
+      down(id)
+      wait(500)
+      up(id)
+      for (const under of [
+        screen.getAllByRole('menuitem')[0],
+        screen.getByTestId('formal-touch-menu-close'),
+        screen.getByTestId('formal-touch-menu-backdrop'),
+      ]) {
+        clickFrom(under, hasId ? 1 : undefined)
+      }
+      fireEvent.doubleClick(element(id), { detail: 2 })
+      expect(menu()).toBeTruthy()
+      expect(snapshot(id)).toEqual(before)
+      expect(deckCount()).toBe(count)
+
+      // Straight away, without waiting for the late-click window.
+      const close = screen.getByTestId('formal-touch-menu-close')
+      fireEvent.pointerDown(close, at(20, 20, third))
+      fireEvent.pointerUp(close, at(20, 20, third))
+      clickFrom(close, hasId ? 3 : undefined)
+      expect(menu()).toBeNull()
+    })
+
+    it('opens one menu when the browser reports the long press too, in either order', () => {
+      const id = renderReady()
+      down(id)
+      wait(400)
+      fireEvent.contextMenu(element(id))
+      wait(2000)
+      expect(screen.getAllByRole('menu')).toHaveLength(1)
+      up(id)
+      tapWith(screen.getByTestId('formal-touch-menu-close'), third)
+      wait(2000)
+      expect(menu()).toBeNull()
+      down(id, { pointerId: 4 })
+      wait(500)
+      fireEvent.contextMenu(element(id))
+      expect(screen.getAllByRole('menu')).toHaveLength(1)
+    })
+
+    describe.each([
+      ['early in the press', 40],
+      ['just before the menu would open', 460],
+    ])('the page stalls %s', (_, heldFor) => {
+      /** The clock jumps, and the overdue timer runs before the input that piled up meanwhile. */
+      function stall(): void {
+        wait(heldFor)
+        const now = performance.now.bind(performance)
+        vi.spyOn(performance, 'now').mockImplementation(() => now() + 700)
+        act(() => void vi.advanceTimersToNextTimer())
+      }
+
+      it('a quick tap stays a tap', () => {
+        const id = renderReady()
+        const before = snapshot(id)
+        down(id)
+        stall()
+        up(id)
+        wait(2000)
+        expect(menu()).toBeNull()
+        expect(snapshot(id)).toEqual(before)
+      })
+
+      it('a drag stays a drag', () => {
+        const id = renderReady()
+        const before = snapshot(id)
+        down(id)
+        stall()
+        move(id, 100)
+        wait(2000)
+        expect(menu()).toBeNull()
+        up(id, 100)
+        expect(snapshot(id)).not.toEqual(before)
+      })
+
+      it('a finger that is still resting there gets its menu', () => {
+        const id = renderReady()
+        down(id)
+        stall()
+        expect(menu()).toBeNull()
+        wait(500)
+        expect(menu()).toBeTruthy()
+      })
+    })
+
+    it('still opens on a phone whose timers always run late', () => {
+      const id = renderReady()
+      const now = performance.now.bind(performance)
+      let late = 0
+      vi.spyOn(performance, 'now').mockImplementation(() => now() + late)
+      down(id)
+      // Every timer runs 150ms after it was due.
+      for (let i = 0; i < 2; i += 1) {
+        late += 150
+        act(() => void vi.advanceTimersToNextTimer())
+      }
+      expect(menu()).toBeTruthy()
+    })
+
+    it('never happens for a mouse, nor on the PC layout', () => {
+      const id = renderReady()
+      down(id, { pointerType: 'mouse' })
+      wait(2000)
+      expect(menu()).toBeNull()
+      up(id)
+      cleanup()
+      touch = false
+      const [pcId] = renderPlay()
+      for (const pointerType of ['mouse', 'touch']) {
+        down(pcId, { pointerType })
+        wait(2000)
+        expect(menu()).toBeNull()
+        up(pcId)
+      }
+    })
+  })
+
+  it('does not start on the rotation or resize handle, or on empty board', () => {
+    renderReady()
+    for (const name of ['Card rotation', 'Deck resize', 'Pan'] as const) {
+      const target = gestures[name].target()
+      fireEvent.pointerDown(target, at(500, 300))
+      wait(2000)
+      expect(menu()).toBeNull()
+      fireEvent.pointerUp(target, at(500, 300))
+    }
+  })
+
+  it('does not open for a Card that has just left the board', () => {
+    const id = renderReady()
+    fireEvent.pointerDown(card(id), at(130, 130))
+    fireEvent.click(cardButton())
+    choose('山札の上へ戻す')
+    wait(2000)
+    expect(menu()).toBeNull()
+    expect(boardCard(id)).toBeUndefined()
+  })
+})
