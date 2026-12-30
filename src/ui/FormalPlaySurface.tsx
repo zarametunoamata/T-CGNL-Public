@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useEffectEvent,
   useLayoutEffect,
@@ -147,6 +148,19 @@ const DRAW_SPAWN_BASE_OFFSET_Y = 12
 const DRAW_SPAWN_STEP_X = -4
 const DRAW_SPAWN_STEP_Y = 4
 const MAX_DRAW_SPAWN_STEP = 4
+
+/** How many of the next Cards have their front image ready ahead of a face-up Draw. */
+const UPCOMING_DRAW_PRELOAD_COUNT = 2
+/** The longest a face-up drawn Card may stay hidden while its image is being decoded. */
+const FRONT_IMAGE_REVEAL_TIMEOUT_MS = 1000
+/**
+ * One face-up draw waiting for its image. Compared by identity: the same Card
+ * can be returned and drawn again, and whatever is left of the earlier draw (a
+ * late decode, say) must not end the wait of the later one.
+ */
+interface FrontImageWait {
+  readonly timer: number
+}
 
 /**
  * Stage 8G Hands-on Follow-up 2 §18-§21, offset added by Follow-up 4 §3-§10,
@@ -1087,10 +1101,16 @@ export function FormalPlaySurface({
    * life.
    */
   const preloadHandlesRef = useRef(new Map<CgnldRuntimeAsset, PreloadHandle>())
+  // Cards about to be drawn face up need their image BEFORE they reach the
+  // board. Only the next few: preloading the whole Deck would cost far too much
+  // memory on a phone. `awaitingFrontImage` covers draws that outrun this.
+  const drawsShowImage = settings.drawFace === 'front' && settings.frontDisplayMode === 'IMAGE'
+  const deckOrder = table.deck?.instanceIds
   useEffect(() => {
     const required = new Set<CgnldRuntimeAsset>()
-    for (const card of Object.values(table.boardCards)) {
-      const instance = table.cardInstances[card.instanceId]
+    const upcoming = drawsShowImage ? (deckOrder ?? []).slice(0, UPCOMING_DRAW_PRELOAD_COUNT) : []
+    for (const instanceId of [...Object.values(table.boardCards).map((card) => card.instanceId), ...upcoming]) {
+      const instance = table.cardInstances[instanceId]
       const content = instance ? table.cardContents[instance.contentId] : undefined
       const frontAsset =
         content?.imageAssetId && Object.hasOwn(runtimeAssets, content.imageAssetId)
@@ -1113,7 +1133,61 @@ export function FormalPlaySurface({
         if (handle) handles.set(asset, handle)
       }
     }
-  }, [table.boardCards, table.cardInstances, table.cardContents, runtimeAssets, settings.cardBackImage])
+  }, [
+    table.boardCards,
+    table.cardInstances,
+    table.cardContents,
+    deckOrder,
+    drawsShowImage,
+    runtimeAssets,
+    settings.cardBackImage,
+  ])
+
+  /**
+   * Cards just drawn face up whose image cannot be painted yet. Such a Card
+   * stays invisible until it can: its blank surface would otherwise show for a
+   * moment first (seen as a white flash on iOS Safari). Presentation only — the
+   * Card is on the board in Core and reacts to input from the start.
+   */
+  const [awaitingFrontImage, setAwaitingFrontImage] = useState<ReadonlyMap<InstanceId, FrontImageWait>>(new Map())
+  const revealTimersRef = useRef(new Set<number>())
+  const endFrontImageWait = useCallback((instanceId: InstanceId, wait: FrontImageWait): void => {
+    window.clearTimeout(wait.timer)
+    revealTimersRef.current.delete(wait.timer)
+    setAwaitingFrontImage((current) => {
+      if (current.get(instanceId) !== wait) return current
+      const next = new Map(current)
+      next.delete(instanceId)
+      return next
+    })
+  }, [])
+  function awaitFrontImage(instanceId: InstanceId): void {
+    // Never leave a Card invisible if the browser does not report the decode.
+    const wait: FrontImageWait = {
+      timer: window.setTimeout(() => endFrontImageWait(instanceId, wait), FRONT_IMAGE_REVEAL_TIMEOUT_MS),
+    }
+    revealTimersRef.current.add(wait.timer)
+    setAwaitingFrontImage((current) => new Map(current).set(instanceId, wait))
+  }
+  // A wait is over for good once its Card has left the board (returned, removed,
+  // another deck loaded) or shows something else than its front image (flipped,
+  // name display): flipping it back must not hide it again. Settled here, before
+  // the paint, for every way of getting there; it only ever removes entries.
+  useLayoutEffect(() => {
+    for (const [instanceId, wait] of awaitingFrontImage) {
+      if (table.boardCards[instanceId]?.face !== 'front' || settings.frontDisplayMode !== 'IMAGE') {
+        // eslint-disable-next-line react-hooks/set-state-in-effect
+        endFrontImageWait(instanceId, wait)
+      }
+    }
+  }, [awaitingFrontImage, table.boardCards, settings.frontDisplayMode, endFrontImageWait])
+  useEffect(() => {
+    const timers = revealTimersRef.current
+    return () => {
+      for (const timer of timers) window.clearTimeout(timer)
+      timers.clear()
+    }
+  }, [])
 
   // Blocking-fix backstop — releases every remaining preload handle if this
   // surface itself unmounts (e.g. a fresh Import/session replacement that
@@ -3291,6 +3365,11 @@ export function FormalPlaySurface({
       // BEFORE this append, so there is nothing here that can ever drift out
       // of sync with an existing member's own already-rendered position.
       onDrawSpawnStackChange([...resolvedSpawnStack, instanceId])
+      const contentId = table.cardInstances[instanceId]?.contentId
+      const imageAssetId = contentId ? table.cardContents[contentId]?.imageAssetId : undefined
+      if (drawsShowImage && imageAssetId && Object.hasOwn(runtimeAssets, imageAssetId)) {
+        awaitFrontImage(instanceId)
+      }
     }
     run({ type: 'drawTopCard', boardPosition: predictedDrawPosition(), face: settings.drawFace })
   }
@@ -4211,6 +4290,12 @@ export function FormalPlaySurface({
                 // same "blit the new frame as one texture" treatment Stage 8F
                 // already established as the fix for this exact class of bug.
                 const isActiveGesture = isDragging || isRotating
+                const imageWait = awaitingFrontImage.get(card.instanceId)
+                const isAwaitingImage =
+                  imageWait !== undefined &&
+                  card.face === 'front' &&
+                  settings.frontDisplayMode === 'IMAGE' &&
+                  runtimeAsset !== undefined
                 return (
                   <div
                     key={card.instanceId}
@@ -4256,7 +4341,10 @@ export function FormalPlaySurface({
                      * future screen-space-scale gesture, if one is ever
                      * added, has this same composition already in place).
                      */}
-                    <div className="formal-board-card-flip">
+                    <div
+                      className="formal-board-card-flip"
+                      style={isAwaitingImage ? { visibility: 'hidden' } : undefined}
+                    >
                       {/*
                        * Stage 8E §38 — face=front follows `frontDisplayMode`
                        * (pure presentation, §17: never touches `card`/
@@ -4289,6 +4377,7 @@ export function FormalPlaySurface({
                               asset={runtimeAsset}
                               alt={content?.name ?? String(card.instanceId)}
                               fallback={<strong>{content?.name ?? card.instanceId}</strong>}
+                              onReady={isAwaitingImage ? () => endFrontImageWait(card.instanceId, imageWait) : undefined}
                             />
                           ) : (
                             <strong>{content?.name ?? card.instanceId}</strong>

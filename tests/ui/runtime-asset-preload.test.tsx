@@ -189,6 +189,50 @@ describe('Card Back Switch Latency — preload/decode-ahead', () => {
     expect(urls.createObjectURL).toHaveBeenCalledOnce()
   })
 
+  it('keeps the preloading element itself for as long as any owner is left, and drops it with the last one', () => {
+    mockObjectUrls()
+    const created: { src: string }[] = []
+    vi.stubGlobal(
+      'Image',
+      class {
+        src = ''
+        constructor() {
+          created.push(this)
+        }
+        decode(): Promise<void> {
+          return Promise.resolve()
+        }
+      },
+    )
+    const asset = fakeAsset('kept-element')
+    const preloadA = retainPreloadedAsset(asset)
+    const preloadB = retainPreloadedAsset(asset)
+    const entry = peekObjectUrl(asset)
+    expect(created).toHaveLength(1)
+    expect(created[0].src).toBe(entry?.source)
+    expect(entry?.preloadImage).toBe(created[0])
+
+    // Still the same element while another preload, then only a display, is left.
+    preloadA?.release()
+    expect(entry?.preloadImage).toBe(created[0])
+    const view = render(<RuntimeAssetImage asset={asset} alt="Kept" fallback={null} />)
+    preloadB?.release()
+    expect(peekObjectUrl(asset)).toBe(entry)
+    expect(entry?.preloadImage).toBe(created[0])
+
+    // The last owner is gone: neither the cache nor the old entry refers to it.
+    view.unmount()
+    expect(peekObjectUrl(asset)).toBeUndefined()
+    expect(entry?.preloadImage).toBeUndefined()
+
+    // Needed again: a new element for the new URL, never the stale one.
+    const again = retainPreloadedAsset(asset)
+    expect(created).toHaveLength(2)
+    expect(created[1].src).toBe(peekObjectUrl(asset)?.source)
+    expect(peekObjectUrl(asset)?.preloadImage).toBe(created[1])
+    again?.release()
+  })
+
   it('retainPreloadedAsset is a safe no-op when the asset is undefined', () => {
     mockObjectUrls()
     mockImageDecode()

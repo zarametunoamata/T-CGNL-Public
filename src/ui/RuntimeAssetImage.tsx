@@ -1,4 +1,4 @@
-import { memo, useLayoutEffect, useState, type ReactNode } from 'react'
+import { memo, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import type { CgnldRuntimeAsset } from '../import'
 import { acquireObjectUrl, peekObjectUrl, releaseObjectUrl, type CachedObjectUrl } from './runtimeAssetCache'
 
@@ -6,6 +6,12 @@ interface RuntimeAssetImageProps {
   readonly asset: CgnldRuntimeAsset
   readonly alt: string
   readonly fallback: ReactNode
+  /**
+   * For an owner that keeps this image hidden until it can be painted. Called
+   * once this very `<img>` is loaded and decoded, or when that turns out to be
+   * impossible (so the owner never waits forever). Read on mount only.
+   */
+  readonly onReady?: () => void
 }
 
 /**
@@ -31,8 +37,10 @@ interface RuntimeAssetImageProps {
  * already preloaded) shows the real image on the very first render with no
  * extra pass at all.
  */
-function RuntimeAssetImageComponent({ asset, alt, fallback }: RuntimeAssetImageProps) {
+function RuntimeAssetImageComponent({ asset, alt, fallback, onReady }: RuntimeAssetImageProps) {
   const [cached, setCached] = useState<CachedObjectUrl | undefined>(() => peekObjectUrl(asset))
+  const [notifyReady] = useState(() => onReady)
+  const imageRef = useRef<HTMLImageElement>(null)
 
   useLayoutEffect(() => {
     const acquired = acquireObjectUrl(asset)
@@ -51,6 +59,22 @@ function RuntimeAssetImageComponent({ asset, alt, fallback }: RuntimeAssetImageP
     }
   }, [asset])
 
+  useLayoutEffect(() => {
+    if (!notifyReady) return
+    const image = imageRef.current
+    // No image element (yet): only the fallback can be shown. When the effect
+    // above is just about to add one, this runs again for it before the paint.
+    if (!image) {
+      if (!peekObjectUrl(asset)) notifyReady()
+      return
+    }
+    if (typeof image.decode !== 'function') {
+      notifyReady()
+      return
+    }
+    image.decode().then(notifyReady, notifyReady)
+  }, [asset, cached, notifyReady])
+
   return cached ? (
     // Hands-on fix — every usage of this shared image (background, Deck
     // back, Board Cards, Deck Browse enlarge, Settings previews) is a pure
@@ -62,9 +86,13 @@ function RuntimeAssetImageComponent({ asset, alt, fallback }: RuntimeAssetImageP
     // attribute alone; harmless everywhere this component is used, since
     // none of them ever relied on native image drag/selection.
     <img
+      ref={imageRef}
       className="card-image"
       src={cached.source}
       alt={alt}
+      // An image revealed on `onReady` has to appear together with its Card:
+      // without this, Safari may still paint the Card first and the image later.
+      decoding={notifyReady ? 'sync' : undefined}
       draggable={false}
       onDragStart={(event) => event.preventDefault()}
     />

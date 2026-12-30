@@ -20,6 +20,12 @@ export interface CachedObjectUrl {
   readonly source: string
   readonly revoke: () => void
   references: number
+  /**
+   * The preloading element. Kept for as long as the entry lives: once it is
+   * garbage-collected the browser may drop the loaded/decoded image with it,
+   * and the next `<img>` for the same URL would start from nothing again.
+   */
+  preloadImage?: HTMLImageElement
 }
 
 const objectUrlCache = new WeakMap<CgnldRuntimeAsset, CachedObjectUrl>()
@@ -82,26 +88,16 @@ export function releaseObjectUrl(asset: CgnldRuntimeAsset, cached: CachedObjectU
   cached.references -= 1
   if (cached.references === 0) {
     objectUrlCache.delete(asset)
+    cached.preloadImage = undefined
     cached.revoke()
   }
 }
 
-/**
- * Tracks which assets have already had a decode KICKED OFF, so preloading
- * the same shared asset from several Board Cards (e.g. every Card using the
- * same Card Back image) never triggers a redundant decode. Module-level,
- * never Core/Import-Export state — purely a browser-side hint, reset for
- * free on a full page reload. A `WeakSet` holds no strong reference to the
- * asset, so it never keeps an otherwise-unreferenced asset (or its decode
- * status) alive on its own.
- */
-const decodeStarted = new WeakSet<CgnldRuntimeAsset>()
-
-function beginDecode(asset: CgnldRuntimeAsset, cached: CachedObjectUrl): void {
-  if (decodeStarted.has(asset)) return
-  decodeStarted.add(asset)
-  if (typeof Image === 'undefined') return
+/** Starts one decode per cache entry, however many owners (e.g. Cards sharing a Card Back) preload it. */
+function beginDecode(cached: CachedObjectUrl): void {
+  if (cached.preloadImage || typeof Image === 'undefined') return
   const image = new Image()
+  cached.preloadImage = image
   image.src = cached.source
   // `decode()` resolves once the bitmap is fully decoded and ready to paint
   // — exactly the cost users felt as "lag" on a face's first-ever display.
@@ -129,8 +125,8 @@ export interface PreloadHandle {
  * a Card's removal, or a fresh Import/session replacement).
  *
  * Proactively ensures this asset's Object URL exists, asks the browser to
- * fully DECODE it ahead of time (idempotent per asset identity, see
- * `decodeStarted` above), and returns a handle whose `release()` gives back
+ * fully DECODE it ahead of time (once per cache entry, see `beginDecode`
+ * above), and returns a handle whose `release()` gives back
  * this specific standing reference once the caller no longer needs the asset
  * preloaded — e.g. `FormalPlaySurface`'s own preload effect releases a
  * Card Back image's handle once Settings switches away from it and no Board
@@ -147,7 +143,7 @@ export function retainPreloadedAsset(asset: CgnldRuntimeAsset | undefined): Prel
   if (!asset) return undefined
   const cached = acquireObjectUrl(asset)
   if (!cached) return undefined
-  beginDecode(asset, cached)
+  beginDecode(cached)
 
   let released = false
   return {
